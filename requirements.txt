@@ -1,0 +1,13 @@
+pandas
+numpy
+scikit-learn
+matplotlib
+seaborn
+joblib
+openpyxl
+flask
+flask-cors
+requests
+jupyter
+ipykernel
+pytest

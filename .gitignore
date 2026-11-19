@@ -1,0 +1,20 @@
+# Environnement virtuel
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Secrets (cles ThingSpeak, etc.)
+.env
+secrets.h
+
+# Systeme et editeur
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Donnees brutes volumineuses (on les documente, on ne les versionne pas)
+dataset/raw/
