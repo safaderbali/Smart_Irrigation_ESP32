@@ -1,0 +1,33 @@
+{
+  "created": "2026-11-20T02:15:08",
+  "source": "doi:10.17632/35wh56287y.2 (Mendeley Data), Stuard, Parma, 2023",
+  "target": "volume_counter_units",
+  "target_definition": "volume apporté à la ligne 1 (100 % de la recommandation Irriframe) par journée d'irrigation",
+  "unit_status": "NON RESOLU",
+  "unit_note": "Les auteurs déclarent des m3, mais les valeurs sont des entiers allant jusqu'à 38280. Unité conservée telle quelle : ne PAS convertir en litres tant que les auteurs n'ont pas confirmé.",
+  "event_tolerance_readings": 48,
+  "min_volume": 100,
+  "first_valid_day": "2023-07-11",
+  "high_leverage_days": [
+    "2023-07-21"
+  ],
+  "feature_sets": {
+    "instant": [
+      "soil_hum_pre1h",
+      "soil_temp_pre1h",
+      "air_temp_pre1h",
+      "air_rh_pre1h"
+    ],
+    "with_24h": [
+      "soil_hum_pre1h",
+      "soil_temp_pre1h",
+      "air_temp_pre1h",
+      "air_rh_pre1h",
+      "air_temp_max_24h",
+      "air_rh_mean_24h"
+    ]
+  },
+  "n_training_examples": 17,
+  "n_sensitivity_examples": 32,
+  "evaluation": "leave-one-day-out (un jour = un groupe)"
+}
