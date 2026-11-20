@@ -1,0 +1,43 @@
+# Smart Irrigation System Based on Artificial Intelligence
+
+Mini-projet IoT (Master TIC) : système d'irrigation intelligent pour une culture de tomates,
+réalisé **entièrement en simulation** (ESP32 sous Wokwi, ThingSpeak, Flask, dashboard web).
+
+## État d'avancement
+
+| Phase | Contenu | État |
+|---|---|---|
+| 0 | Environnement | Terminée |
+| 1 | Dataset et cible | Préparée, en attente de validation finale |
+| 2 | Modèle Random Forest | Non commencée |
+| 3 à 8 | Wokwi, ThingSpeak, Flask, dashboard, intégration, tests | Non commencées |
+
+## Mise en place
+
+```
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+## Données
+
+Les données brutes ne sont pas dans Git. Télécharger le dataset
+https://data.mendeley.com/datasets/35wh56287y/2 (doi:10.17632/35wh56287y.2) et extraire son
+contenu dans `dataset/raw/tomato/`. Puis, depuis la racine du projet :
+
+```
+python -m ml_model.build_training_table
+```
+
+## Limites à connaître
+
+- **L'unité du compteur d'eau n'est pas vérifiée** (m3 annoncés, valeurs incompatibles) : les
+  volumes sont exprimés en unités du compteur. Voir `docs/PHASE1_documentation.md`, section 4.
+- Seulement 17 exemples d'entraînement : toute métrique est très incertaine.
+- Résultats obtenus en simulation : ils ne constituent pas une validation sur du matériel réel.
+
+## Références
+
+- Belli et al., Mendeley Data V2, doi:10.17632/35wh56287y.2
+- Belli et al., Data in Brief 60 (2025) 111521, doi:10.1016/j.dib.2025.111521
