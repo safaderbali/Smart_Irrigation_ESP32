@@ -40,6 +40,109 @@ res = pd.read_csv(PRED_FILE)
 if len(res) != 396:
     raise ValueError(f"{len(res)} lignes au lieu de 396 : relancer python -m ml_model.evaluate")
 
+# %% [markdown]
+# ## 0. Contrôles d'intégrité du fichier de prédictions (lecture seule)
+# Ces contrôles ne modifient AUCUNE donnée et AUCUN résultat. Si l'un échoue, le script
+# s'arrête ICI, avant tout calcul de métrique.
+
+# %%
+def integrity_checks(df):
+    """Retourne la liste des contrôles sous la forme (nom, réussi, détail).
+    Travaille sur une copie : `df` n'est jamais modifié."""
+    out = []
+
+    def add(name, ok, detail=""):
+        out.append((name, bool(ok), detail))
+
+    needed = ["analysis", "model", "seed", "day", "y_true", "y_pred", "abs_error"]
+    absent = [c for c in needed if c not in df.columns]
+    add("Colonnes attendues présentes", not absent, f"absentes : {absent}" if absent else "")
+    if absent:
+        return out                      # impossible de continuer sans ces colonnes
+
+    d = df.copy()
+    d["_seed"] = d["seed"].fillna(-1.0)   # clé de graine sans NaN (références : -1)
+
+    # ---- 1. Valeurs manquantes ou non numériques
+    cles = ["analysis", "model", "day", "y_true", "y_pred", "abs_error"]
+    n_nan = d[cles].isna().sum()
+    add("Aucune valeur manquante (analysis, model, day, y_true, y_pred, abs_error)",
+        n_nan.sum() == 0, str(n_nan[n_nan > 0].to_dict()) if n_nan.sum() else "")
+    num = d[["y_true", "y_pred", "abs_error"]].apply(pd.to_numeric, errors="coerce")
+    n_bad = int((~np.isfinite(num.to_numpy(dtype=float))).sum())
+    add("y_true, y_pred, abs_error numériques et finis", n_bad == 0,
+        f"{n_bad} valeur(s) non finie(s)" if n_bad else "")
+    ref_ok = d.loc[d["model"].isin(["mean", "linear"]), "seed"].isna().all()
+    rf_ok = d.loc[d["model"].isin(["rf_A", "rf_B"]), "seed"].notna().all()
+    add("Graine absente pour les références, présente pour les Random Forest",
+        ref_ok and rf_ok)
+
+    # ---- 2. Doublons
+    dup = d.duplicated(["analysis", "model", "_seed", "day"], keep=False)
+    add("Aucun doublon (analyse, modèle, graine, jour)", dup.sum() == 0,
+        f"{int(dup.sum())} ligne(s) concernée(s)" if dup.sum() else "")
+
+    # ---- 3. Présence des modèles attendus, pour chaque analyse et chaque jour
+    add("Analyses présentes : exactement 17j et 16j", set(d["analysis"]) == set(ANALYSES),
+        str(sorted(set(d["analysis"]))))
+    add("Modèles présents : exactement mean, linear, rf_A, rf_B", set(d["model"]) == set(MODELS),
+        str(sorted(set(d["model"]))))
+    attendu = {("mean", -1.0), ("linear", -1.0)}
+    attendu |= {(m, float(s)) for m in ("rf_A", "rf_B") for s in SEEDS}
+    n_expected = {"17j": 17, "16j": 16}
+    for a in ANALYSES:
+        da = d[d["analysis"] == a]
+        combos = set(zip(da["model"], da["_seed"]))
+        add(f"Analyse {a} : les 12 combinaisons modèle x graine sont présentes",
+            combos == attendu,
+            (f"manquantes : {sorted(attendu - combos)} ; inattendues : {sorted(combos - attendu)}"
+             if combos != attendu else ""))
+        jours_ref = set(da.loc[da["model"] == "mean", "day"])
+        add(f"Analyse {a} : {n_expected[a]} jours", len(jours_ref) == n_expected[a],
+            f"{len(jours_ref)} jours")
+        incomplets = []
+        for (m, s), g in da.groupby(["model", "_seed"]):
+            if len(g) != n_expected[a] or set(g["day"]) != jours_ref:
+                incomplets.append((m, s, len(g)))
+        add(f"Analyse {a} : chaque modèle et chaque graine couvrent exactement les mêmes jours",
+            not incomplets, f"écarts : {incomplets}" if incomplets else "")
+
+    # Graine principale : les 4 modèles, une fois chacun, pour chaque jour
+    m42 = d[d["seed"].isna() | (d["seed"] == MAIN_SEED)]
+    par_jour = m42.groupby(["analysis", "day"])["model"].agg(lambda s: sorted(s))
+    mauvais = [(k, v) for k, v in par_jour.items() if v != sorted(MODELS)]
+    add("Graine principale : chaque jour a les 4 modèles, une seule fois", not mauvais,
+        f"{len(mauvais)} jour(s) en défaut, par exemple {mauvais[:2]}" if mauvais else "")
+
+    # ---- 4. Cohérence de y_true
+    etendue = d.groupby(["analysis", "day"])["y_true"].agg(lambda s: s.max() - s.min())
+    add("y_true identique pour tous les modèles et toutes les graines d'un même jour",
+        etendue.max() <= 1e-9, f"écart maximal {etendue.max():.3g}")
+    yt = d.groupby(["analysis", "day"])["y_true"].first().unstack("analysis")
+    commun = yt.dropna()
+    ecart = (commun["17j"] - commun["16j"]).abs().max() if len(commun) else np.nan
+    add("y_true identique entre les analyses 17j et 16j pour les jours communs",
+        len(commun) > 0 and ecart <= 1e-9, f"{len(commun)} jours communs, écart maximal {ecart:.3g}")
+
+    # ---- 5. abs_error = |y_pred - y_true|
+    ecart_abs = (num["abs_error"] - (num["y_pred"] - num["y_true"]).abs()).abs()
+    add("abs_error = |y_pred - y_true| sur toutes les lignes (tolérance 1e-6)",
+        ecart_abs.max() <= 1e-6, f"écart maximal {ecart_abs.max():.2e} sur {len(d)} lignes")
+    add("abs_error >= 0", (num["abs_error"] >= 0).all())
+    return out
+
+
+controles = integrity_checks(res)
+print("=== Contrôles d'intégrité de loo_predictions.csv ===")
+for nom, ok, detail in controles:
+    print(f"[{'OK' if ok else 'ÉCHEC'}] {nom}" + (f"  ({detail})" if detail else ""))
+n_echecs = sum(1 for _, ok, _ in controles if not ok)
+if n_echecs:
+    raise ValueError(f"{n_echecs} contrôle(s) d'intégrité en échec : "
+                     "ne pas utiliser ces résultats, relancer python -m ml_model.evaluate")
+print(f"-> {len(controles)} contrôles, tous réussis.\n")
+
+# %%
 # Résultat principal : graine 42 pour les Random Forest, les références n'ont pas de graine
 main = res[res["seed"].isna() | (res["seed"] == MAIN_SEED)].copy()
 if len(main) != 17 * 4 + 16 * 4:
