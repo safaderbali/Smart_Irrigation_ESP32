@@ -133,6 +133,13 @@ print(soil.groupby("line")["humidity"].describe().round(1).to_string())
 # %% [markdown]
 # ## 7. Sauvegarde des événements (donnée intermédiaire, PAS une cible)
 
+# %% [markdown]
+# ## 7. Sauvegarde des événements (donnée intermédiaire, PAS une cible)
+# ATTENTION : version PRÉLIMINAIRE, sans correction du bruit du compteur (cummax).
+# Ne pas utiliser dans le pipeline final : voir ml_model/events.py.
+
 # %%
-events.to_csv(PROCESSED / "irrigation_events.csv", index=False)
-print("Sauvegardé :", PROCESSED / "irrigation_events.csv", "|", len(events), "événements")
+EVENTS_FILE = PROCESSED / "irrigation_events_PRELIMINARY_do_not_use.csv"
+events.to_csv(EVENTS_FILE, index=False)
+print("Sauvegardé :", EVENTS_FILE, "|", len(events), "événements")
+print("Rappel : fichier PRÉLIMINAIRE (bruit du compteur non corrigé), à ne pas utiliser.")

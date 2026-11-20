@@ -1,0 +1,66 @@
+{
+  "created": "2026-11-20T03:20:11",
+  "step": "2.1 - leave-one-day-out (aucun modèle final sauvegardé)",
+  "training_table": "dataset\\processed\\training_table_line1.csv",
+  "training_table_sha256": "c7df9b8ccf1e5beed8aeb65a828cac013fe5c6f953ad107d8b505a67ba905d01",
+  "n_days": 17,
+  "target": "volume_counter_units",
+  "target_unit_status": "NON RESOLU : unités du compteur (u.c.), jamais des litres",
+  "analyses": {
+    "17j": "tous les jours",
+    "16j": "sans 2023-07-21"
+  },
+  "features_A": [
+    "soil_hum_pre1h",
+    "soil_temp_pre1h",
+    "air_temp_pre1h",
+    "air_rh_pre1h"
+  ],
+  "features_B": [
+    "soil_hum_pre1h",
+    "soil_temp_pre1h",
+    "air_temp_pre1h",
+    "air_rh_pre1h",
+    "air_temp_max_24h",
+    "air_rh_mean_24h"
+  ],
+  "baseline_linear_feature": "air_temp_max_24h",
+  "rf_params_fixed_in_advance": {
+    "n_estimators": 500,
+    "min_samples_leaf": 2
+  },
+  "rf_all_params_seed42": {
+    "bootstrap": "True",
+    "ccp_alpha": "0.0",
+    "criterion": "squared_error",
+    "max_depth": "None",
+    "max_features": "1.0",
+    "max_leaf_nodes": "None",
+    "max_samples": "None",
+    "min_impurity_decrease": "0.0",
+    "min_samples_leaf": "2",
+    "min_samples_split": "2",
+    "min_weight_fraction_leaf": "0.0",
+    "monotonic_cst": "None",
+    "n_estimators": "500",
+    "n_jobs": "None",
+    "oob_score": "False",
+    "random_state": "42",
+    "verbose": "0",
+    "warm_start": "False"
+  },
+  "main_seed": 42,
+  "stability_seeds": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "versions": {
+    "python": "3.12.10",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "scikit-learn": "1.9.1"
+  },
+  "duration_seconds": 126.1
+}

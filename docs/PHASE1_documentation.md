@@ -230,4 +230,4 @@ font pas partie des deux jeux de variables validés.
 | dataset/processed/sensitivity_table_lines23.csv | 32 exemples (17 pour la ligne 2, 15 pour la ligne 3) |
 | dataset/processed/training_table_meta.json | Paramètres et statut de l'unité |
 | dataset/processed/episodes_tol3.csv, episodes_tol48.csv | Tableaux intermédiaires, avant filtres |
-| dataset/processed/irrigation_events.csv | **Version préliminaire, sans correction du bruit (`cummax`) : ne pas utiliser** |
+| dataset/processed/irrigation_events_PRELIMINARY_do_not_use.csv | **Version préliminaire (renommée le 2026-11-20), sans correction du bruit (`cummax`) : ne pas utiliser dans le pipeline final** |
