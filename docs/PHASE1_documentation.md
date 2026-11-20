@@ -2,7 +2,7 @@
 
 Projet : Smart Irrigation System Based on Artificial Intelligence (tomate, simulation)
 Dernière mise à jour : 2026-11-20
-Statut : préparation des données terminée, en attente de validation finale.
+Statut : Phase 1 validée le 2026-11-20 (par l'étudiante), après corrections documentaires.
 Aucun modèle n'a été entraîné à ce stade.
 
 ## 1. Source des données
@@ -19,7 +19,8 @@ Aucun modèle n'a été entraîné à ce stade.
   Il n'a pas été lu en détail dans ce projet.
 - Site et culture : Azienda Sperimentale Stuard, Parma, Italie ; tomate cv. HEINZ 1301 ;
   du 29 juin au 13 septembre 2023.
-- Licence : à vérifier sur la page Mendeley. Citer systématiquement les auteurs.
+- Licence : l'article descriptif est publié sous licence CC BY. La licence du jeu de données
+  lui-même reste à vérifier sur la page Mendeley. Citer systématiquement les auteurs.
 - Les données brutes ne sont pas versionnées (`dataset/raw/` est dans `.gitignore`) :
   les télécharger depuis Mendeley et les extraire dans `dataset/raw/tomato/`.
 
@@ -59,7 +60,7 @@ auteurs.**
 | Unité déclarée | m3 (README du dataset, tableau 2 et légende de la figure 5 de l'article) |
 | Valeurs observées | Entiers de 0 à 38 280 (ligne 1), 25 028 (ligne 2), 15 094 (ligne 3) |
 | Lecture littérale en m3 | Plusieurs dizaines de milliers de m3 pour une rangée de tomates : irréaliste |
-| Débit observé en irrigation (ligne 1) | Environ 3,4 à 5,6 unités par minute (ex. 1 706 unités en 380 min) |
+| Débit moyen apparent (ligne 1, calcul manuel sur quelques épisodes, à recalculer) | Environ 3,4 à 5,6 unités par minute (ex. 1 706 unités en 380 min) |
 | Si l'unité est le litre | Environ 0,20 à 0,33 m3/h : plausible, mais la surface de la ligne est inconnue |
 | Si l'unité est le m3 | Environ 200 à 330 m3/h par ligne : irréaliste |
 
@@ -95,11 +96,13 @@ laura.belli@unipr.it). Brouillon :
 - Les doses différenciées ont été appliquées **à partir du début de la floraison** (article).
   Avant cette date, les trois lignes ne reflètent pas les régimes.
 - Date de début des régimes retenue : **10 juillet 2023, estimée** à partir des volumes
-  hebdomadaires (l'article ne donne pas de date).
+  hebdomadaires (l'article ne donne pas de date). L'épisode du 10 juillet lui-même est exclu :
+  c'est un jour de transition (rapport de la ligne 3 de 0,63 au lieu de 0,30).
 - Rapports observés par rapport à la ligne 1, avant le 10/07 : 1,18 (ligne 2) et 0,98 (ligne 3) ;
   depuis le 10/07 : 0,610 et 0,345 (valeurs nominales : 0,6 et 0,3).
-- Les trois lignes démarrent leur irrigation quasi simultanément (un seul déclenchement), puis
-  s'arrêtent après des durées différentes.
+- Sur les épisodes examinés (par exemple 21/07, 31/07, 02/08), les trois lignes démarrent à
+  quelques minutes d'écart, ce qui suggère un déclenchement commun ; ce n'est pas vérifié sur
+  tous les jours.
 
 ## 6. Définition d'un cycle d'irrigation
 
@@ -110,14 +113,16 @@ laura.belli@unipr.it). Brouillon :
 - **Définition retenue : une journée d'irrigation**, soit une tolérance de 48 relevés stables
   (environ 8 h). Justification : Irriframe donne une recommandation quotidienne, et il existe
   un vide naturel entre 210 et 870 min.
-- Épisodes de volume inférieur à 100 u.c. exclus (volumes de 6 et 8 u.c., puis 306 u.c. au
-  minimum pour le suivant) : bruit de compteur, pas un cycle.
+- Épisodes de volume inférieur à 100 u.c. exclus : volumes de 6 u.c. (ligne 1, 16/08) et de
+  8 u.c. (ligne 3, 29/07), alors que les plus petits volumes suivants sont de 1 036 (ligne 1),
+  441 (ligne 2) et 306 (ligne 3) : bruit de compteur, pas un cycle.
 - Début d'un épisode : heure du relevé précédant la première hausse. Les variables d'entrée
   n'utilisent que des mesures antérieures ou égales à cet instant.
-- Résultat de la construction (exécution du 2026-11-20) : épisodes par ligne, tous : 23 / 22 / 20 ;
-  à partir du 11/07 : 18 / 17 / 16 ; après exclusion des volumes < 100 : 17 / 17 / 15. Le tableau
-  d'entraînement (ligne 1) couvre du 12/07 au 25/08/2023. Couverture minimale des moyennes :
-  5 relevés de sol sur 1 h, 6 relevés d'air sur 1 h, 142 relevés d'air sur 24 h.
+
+Résultat de la construction (exécution du 2026-11-20) : épisodes par ligne, tous : 23 / 22 / 20 ;
+à partir du 11/07 : 18 / 17 / 16 ; après exclusion des volumes < 100 : 17 / 17 / 15. Le tableau
+d'entraînement (ligne 1) couvre du 12/07 au 25/08/2023. Couverture minimale des moyennes :
+5 relevés de sol sur 1 h, 6 relevés d'air sur 1 h, 142 relevés d'air sur 24 h.
 
 ## 7. Cible et variables d'entrée
 
@@ -147,7 +152,10 @@ font pas partie des deux jeux de variables validés.
 - Métriques : MAE, RMSE, R², calculées sur les prédictions hors entraînement. Un R² négatif est
   possible et doit être rapporté tel quel.
 - Résultats toujours présentés avec et sans le jour du 21 juillet (4 489 u.c., environ 12 % du
-  total de la ligne 1).
+  compteur final de la ligne 1).
+- Le jour du 21 juillet représente environ 13 % de la somme de la cible du tableau
+  d'entraînement et se situe à environ 5,4 écarts-types de la moyenne des 16 autres jours
+  (moyenne 1 806, écart-type 494) : analyses avec et sans obligatoires.
 - Ne pas optimiser les hyperparamètres sur les mêmes jours que ceux évalués (sinon validation
   imbriquée). Avec peu de jours, privilégier des hyperparamètres fixes et simples.
 - Les lignes 2 et 3 servent uniquement à l'analyse de sensibilité.
@@ -168,7 +176,8 @@ font pas partie des deux jeux de variables validés.
    sont pas indépendants.
 7. Les lignes 2 et 3 sont volontairement sous-irriguées : leur sol sec reflète le régime, pas un
    besoin. Le rapport observé de la ligne 3 (0,345) s'écarte du nominal (0,30) : diviser par
-   0,3 introduirait un biais d'environ 15 à 20 %.
+   0,3 introduirait un biais d'environ 15 à 23 % selon que l'on prend le rapport agrégé (0,345)
+   ou le rapport médian par jour (0,37).
 8. Corrélations exploratoires (Spearman, n = 18) : onze variables examinées, plusieurs
    corrélées entre elles. Les liens avec la température (environ 0,5) sont des indices, pas des
    preuves. L'humidité du sol n'apporte aucun signal visible dans ces données.
@@ -178,11 +187,11 @@ font pas partie des deux jeux de variables validés.
     10 juillet sont des choix du projet, justifiés par la structure des données.
 12. La simulation ne valide pas expérimentalement une irrigation physique réelle.
 13. Domaine de validité. Le modèle n'a vu que : humidité du sol 13,9 à 29,8 %, température du
-    sol 19,7 à 27,3 °C, température de l'air (1 h avant) 24,5 à 37,5 °C, humidité de l'air (1 h
-    avant) 36,1 à 66,1 %, température max 24 h 33,0 à 42,6 °C, humidité moyenne 24 h 40,7 à 67,0 %.
-    La cible vaut entre 1 036 et 4 489 u.c. Un Random Forest ne prédit jamais en dehors de la
-    plage des cibles vues : toute prédiction restera entre ces deux bornes. Les scénarios de
-    simulation doivent rester dans ces plages.
+    sol 19,7 à 27,3 °C, température de l'air (1 h avant) 24,5 à 37,5 °C, humidité de l'air
+    (1 h avant) 36,1 à 66,1 %, température max 24 h 33,0 à 42,6 °C, humidité moyenne 24 h
+    40,7 à 67,0 %. La cible vaut entre 1 036 et 4 489 u.c. Un Random Forest ne prédit jamais
+    en dehors de la plage des cibles vues : toute prédiction restera entre ces deux bornes. Les
+    scénarios de simulation doivent rester dans ces plages.
 14. Le tableau d'entraînement ne contient que des journées d'irrigation. Le modèle estime donc
     une quantité sachant qu'on irrigue, et n'apprend pas à décider s'il faut irriguer. Le
     déclenchement devra être défini séparément dans le système (à décider en Phase 5).
@@ -199,9 +208,26 @@ font pas partie des deux jeux de variables validés.
 | D6 | Lignes 2 et 3 réservées à l'analyse de sensibilité |
 | D7 | Deux jeux de variables comparés en leave-one-day-out |
 | D8 | Unité du compteur conservée telle quelle (u.c.) |
+| D9 | Phase 1 validée après application des corrections documentaires |
 
 ## 11. Points ouverts
 
 - [ ] Confirmation de l'unité par les auteurs.
+- [ ] Licence du dataset à vérifier sur Mendeley.
+- [ ] Recalculer le débit moyen apparent sur les 17 épisodes (utile pour le débit de pompe en Phase 5).
 - [x] Nombre d'exemples d'entraînement : confirmé par l'exécution de `python -m ml_model.build_training_table` le 2026-11-20. Le tableau d'entraînement contient bien 17 exemples (ligne 1, du 2023-07-12 au 2023-08-25), sans valeurs manquantes ni jours en double.
-- [ ] Validation finale de la Phase 1.
+- [x] Validation finale de la Phase 1 (2026-11-20).
+
+## 12. Fichiers produits par la Phase 1
+
+| Fichier | Contenu |
+|---|---|
+| ml_model/data_loading.py | Chargement et nettoyage des trois CSV |
+| ml_model/events.py | Extraction des épisodes et des variables d'entrée |
+| ml_model/build_training_table.py | Construction du tableau d'entraînement |
+| notebooks/01 à 05 | Scripts d'exploration, dans l'ordre |
+| dataset/processed/training_table_line1.csv | 17 exemples d'entraînement (ligne 1) |
+| dataset/processed/sensitivity_table_lines23.csv | 32 exemples (17 pour la ligne 2, 15 pour la ligne 3) |
+| dataset/processed/training_table_meta.json | Paramètres et statut de l'unité |
+| dataset/processed/episodes_tol3.csv, episodes_tol48.csv | Tableaux intermédiaires, avant filtres |
+| dataset/processed/irrigation_events.csv | **Version préliminaire, sans correction du bruit (`cummax`) : ne pas utiliser** |

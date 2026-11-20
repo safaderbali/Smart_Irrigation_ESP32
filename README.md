@@ -8,8 +8,8 @@ réalisé **entièrement en simulation** (ESP32 sous Wokwi, ThingSpeak, Flask, d
 | Phase | Contenu | État |
 |---|---|---|
 | 0 | Environnement | Terminée |
-| 1 | Dataset et cible | Préparée, en attente de validation finale |
-| 2 | Modèle Random Forest | Non commencée |
+| 1 | Dataset et cible | Terminée (validée le 2026-11-20) |
+| 2 | Modèle Random Forest | En cours : protocole d'évaluation à valider |
 | 3 à 8 | Wokwi, ThingSpeak, Flask, dashboard, intégration, tests | Non commencées |
 
 ## Mise en place
@@ -35,6 +35,7 @@ python -m ml_model.build_training_table
 - **L'unité du compteur d'eau n'est pas vérifiée** (m3 annoncés, valeurs incompatibles) : les
   volumes sont exprimés en unités du compteur. Voir `docs/PHASE1_documentation.md`, section 4.
 - Seulement 17 exemples d'entraînement : toute métrique est très incertaine.
+- La cible est la recommandation d'un service (Irriframe), pas un besoin mesuré de la plante.
 - Résultats obtenus en simulation : ils ne constituent pas une validation sur du matériel réel.
 
 ## Références
