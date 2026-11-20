@@ -114,6 +114,10 @@ laura.belli@unipr.it). Brouillon :
   minimum pour le suivant) : bruit de compteur, pas un cycle.
 - Début d'un épisode : heure du relevé précédant la première hausse. Les variables d'entrée
   n'utilisent que des mesures antérieures ou égales à cet instant.
+- Résultat de la construction (exécution du 2026-11-20) : épisodes par ligne, tous : 23 / 22 / 20 ;
+  à partir du 11/07 : 18 / 17 / 16 ; après exclusion des volumes < 100 : 17 / 17 / 15. Le tableau
+  d'entraînement (ligne 1) couvre du 12/07 au 25/08/2023. Couverture minimale des moyennes :
+  5 relevés de sol sur 1 h, 6 relevés d'air sur 1 h, 142 relevés d'air sur 24 h.
 
 ## 7. Cible et variables d'entrée
 
@@ -129,9 +133,11 @@ capteurs locaux, la recommandation de référence Irriframe.
 2. Instantané + agrégats 24 h : température maximale de l'air et humidité moyenne de l'air
    sur les 24 h précédentes.
 
-**Variables exclues :** CO2, pression, conductivité du sol (non simulables avec DHT22 et
+**Variables non retenues :** CO2, pression, conductivité du sol (non simulables avec DHT22 et
 potentiomètre) ; luminosité (absente du dataset) ; heure de début (habitude du technicien, pas
-un besoin de la plante) ; temps depuis la dernière irrigation.
+un besoin de la plante). Le temps écoulé depuis la dernière irrigation et la météo moyenne de
+l'intervalle ont été examinés en exploration (rho de Spearman de -0,04 et environ 0,5), mais ne
+font pas partie des deux jeux de variables validés.
 
 ## 8. Protocole d'évaluation (à appliquer en Phase 2)
 
@@ -171,6 +177,15 @@ un besoin de la plante) ; temps depuis la dernière irrigation.
 11. La suppression des épisodes sous 100 u.c., la tolérance de 48 relevés et l'exclusion du
     10 juillet sont des choix du projet, justifiés par la structure des données.
 12. La simulation ne valide pas expérimentalement une irrigation physique réelle.
+13. Domaine de validité. Le modèle n'a vu que : humidité du sol 13,9 à 29,8 %, température du
+    sol 19,7 à 27,3 °C, température de l'air (1 h avant) 24,5 à 37,5 °C, humidité de l'air (1 h
+    avant) 36,1 à 66,1 %, température max 24 h 33,0 à 42,6 °C, humidité moyenne 24 h 40,7 à 67,0 %.
+    La cible vaut entre 1 036 et 4 489 u.c. Un Random Forest ne prédit jamais en dehors de la
+    plage des cibles vues : toute prédiction restera entre ces deux bornes. Les scénarios de
+    simulation doivent rester dans ces plages.
+14. Le tableau d'entraînement ne contient que des journées d'irrigation. Le modèle estime donc
+    une quantité sachant qu'on irrigue, et n'apprend pas à décider s'il faut irriguer. Le
+    déclenchement devra être défini séparément dans le système (à décider en Phase 5).
 
 ## 10. Journal des décisions (2026-11-20)
 
@@ -188,5 +203,5 @@ un besoin de la plante) ; temps depuis la dernière irrigation.
 ## 11. Points ouverts
 
 - [ ] Confirmation de l'unité par les auteurs.
-- [ ] Nombre d'exemples d'entraînement : 17 attendus [À CONFIRMER par l'exécution du script].
+- [x] Nombre d'exemples d'entraînement : confirmé par l'exécution de `python -m ml_model.build_training_table` le 2026-11-20. Le tableau d'entraînement contient bien 17 exemples (ligne 1, du 2023-07-12 au 2023-08-25), sans valeurs manquantes ni jours en double.
 - [ ] Validation finale de la Phase 1.
