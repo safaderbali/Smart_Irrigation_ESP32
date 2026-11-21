@@ -212,3 +212,15 @@ l'évaluation.
 - [ ] Analyse de sensibilité sur les lignes 2 et 3 : à définir après la décision, avec
       validation préalable.
 - [ ] Vérifier en Phase 3 que le DS18B20 existe dans Wokwi, si le jeu A ou B est conservé.
+
+
+
+## 10. Décision du 2026-11-21
+
+| N° | Décision |
+|---|---|
+| D15 | Option 1 retenue : Random Forest avec le jeu de variables A (humidité et température du sol, température et humidité de l'air, moyennes sur l'heure précédente). Raisons : respect de l'architecture imposée ; le jeu B n'améliore A que de 0,6 % (17 jours) et 1,6 % (16 jours), très loin des 10 % de la règle D11 ; B exigerait 24 h d'historique de l'air, difficile à fournir en simulation. Ce choix ne repose PAS sur une supériorité démontrée du Random Forest (sections 4 et 5). |
+
+Points de conception à valider plus tard, conséquences de D15 : sensibilité possiblement faible de la quantité prédite à l'humidité du sol ; règle de déclenchement de l'irrigation distincte du modèle (Phase 5) ; durées d'arrosage de plusieurs heures, donc facteur d'accélération du temps explicite en simulation ; calibrage du potentiomètre sur le domaine d'entraînement du sol, environ 14 à 30 %.
+
+Les points ouverts « Décision sur le modèle » et « choix entre le jeu A et le jeu B » (section 9) sont résolus par D15. Leurs cases seront cochées lors de la consolidation de l'étape 2.6.

@@ -1,0 +1,160 @@
+{
+  "created": "2026-11-21T11:50:42",
+  "step": "2.4a - entraînement final, jeu A, 17 jours",
+  "decision": "Option 1 (Random Forest) avec le jeu A, validée le 2026-11-21",
+  "model": {
+    "class": "sklearn.ensemble.RandomForestRegressor",
+    "file": "ml_model/artifacts/rf_model_A.joblib",
+    "file_sha256": "7feb7a36a5a71c0863b83824c5e096209803bd6e247b9fd09fb01eff84f41612",
+    "file_size_bytes": 70815,
+    "params_fixed_in_advance": {
+      "n_estimators": 500,
+      "min_samples_leaf": 2
+    },
+    "random_state": 42,
+    "all_params": {
+      "bootstrap": "True",
+      "ccp_alpha": "0.0",
+      "criterion": "squared_error",
+      "max_depth": "None",
+      "max_features": "1.0",
+      "max_leaf_nodes": "None",
+      "max_samples": "None",
+      "min_impurity_decrease": "0.0",
+      "min_samples_leaf": "2",
+      "min_samples_split": "2",
+      "min_weight_fraction_leaf": "0.0",
+      "monotonic_cst": "None",
+      "n_estimators": "500",
+      "n_jobs": "None",
+      "oob_score": "False",
+      "random_state": "42",
+      "verbose": "0",
+      "warm_start": "False"
+    }
+  },
+  "feature_order": [
+    "soil_hum_pre1h",
+    "soil_temp_pre1h",
+    "air_temp_pre1h",
+    "air_rh_pre1h"
+  ],
+  "inputs": [
+    {
+      "name": "soil_hum_pre1h",
+      "description": "humidité du sol, moyenne sur l'heure précédente",
+      "unit": "%RH (capteur Milesight EM500-SMTC, 20 cm)",
+      "train_min": 13.886666666666665,
+      "train_max": 29.836666666666662,
+      "train_mean": 23.03494117647059,
+      "train_std": 3.9953521160275414
+    },
+    {
+      "name": "soil_temp_pre1h",
+      "description": "température du sol, moyenne sur l'heure précédente",
+      "unit": "°C (capteur Milesight EM500-SMTC, 20 cm)",
+      "train_min": 19.7,
+      "train_max": 27.316666666666666,
+      "train_mean": 23.51823529411765,
+      "train_std": 1.901087085812519
+    },
+    {
+      "name": "air_temp_pre1h",
+      "description": "température de l'air, moyenne sur l'heure précédente",
+      "unit": "°C (capteur Milesight EM500-CO2)",
+      "train_min": 24.5,
+      "train_max": 37.483333333333334,
+      "train_mean": 32.92843137254902,
+      "train_std": 3.5352381103303387
+    },
+    {
+      "name": "air_rh_pre1h",
+      "description": "humidité de l'air, moyenne sur l'heure précédente",
+      "unit": "%RH (capteur Milesight EM500-CO2)",
+      "train_min": 36.083333333333336,
+      "train_max": 66.08333333333333,
+      "train_mean": 47.549019607843135,
+      "train_std": 8.743254285821493
+    }
+  ],
+  "inference_requirements": "Appeler predict avec un DataFrame dont les colonnes portent exactement les noms de feature_order, dans cet ordre. Les entrées sont des moyennes sur l'heure précédente. Entrées en dehors de [train_min, train_max] : hors domaine de validité.",
+  "output": {
+    "name": "volume_counter_units",
+    "meaning": "volume apporté à la ligne 1 (100 % de la recommandation Irriframe) par journée d'irrigation",
+    "unit": "unités du compteur (u.c.)",
+    "unit_status": "NON RESOLU : ne jamais présenter comme des litres",
+    "train_min": 1036.0,
+    "train_max": 4489.0,
+    "train_mean": 1963.5882352941176,
+    "train_median": 1716.0
+  },
+  "training_data": {
+    "table": "dataset/processed/training_table_line1.csv",
+    "sha256": "c7df9b8ccf1e5beed8aeb65a828cac013fe5c6f953ad107d8b505a67ba905d01",
+    "n_days": 17,
+    "first_day": "2023-07-12",
+    "last_day": "2023-08-25",
+    "includes_high_leverage_day": "2023-07-21",
+    "source": "doi:10.17632/35wh56287y.2 (Belli et al., Mendeley Data V2)"
+  },
+  "evaluation_reference": {
+    "protocol": "leave-one-day-out, graine 42 (ml_model/results/metrics.csv)",
+    "results_mae_and_r2": {
+      "17j": {
+        "mean": {
+          "MAE": 595.4,
+          "R2": -0.129
+        },
+        "linear": {
+          "MAE": 542.0,
+          "R2": -0.047
+        },
+        "rf_A": {
+          "MAE": 584.0,
+          "R2": -0.084
+        }
+      },
+      "16j": {
+        "mean": {
+          "MAE": 424.6,
+          "R2": -0.138
+        },
+        "linear": {
+          "MAE": 414.3,
+          "R2": -0.016
+        },
+        "rf_A": {
+          "MAE": 405.6,
+          "R2": 0.049
+        }
+      }
+    },
+    "rule_of_reading_met": false,
+    "reading": "règle de lecture NON satisfaite : modèle non démontré meilleur que les références (voir docs/PHASE2_results.md)"
+  },
+  "reproduction_check": {
+    "compared_with": "ml_model/results/loo_predictions.csv",
+    "days_checked": 17,
+    "max_abs_diff_u_c": 0.0,
+    "tolerance_u_c": 1e-06
+  },
+  "versions": {
+    "python": "3.12.10",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "scikit-learn": "1.9.1",
+    "joblib": "1.6.0"
+  },
+  "intended_use": "Estimer une quantité d'eau recommandée par cycle dans le système d'irrigation SIMULÉ (ESP32 Wokwi, ThingSpeak, Flask).",
+  "limitations": [
+    "Entraîné sur 17 jours d'une seule saison (2023), d'un seul site et d'une seule variété.",
+    "La cible est la recommandation Irriframe appliquée à la ligne 1 (100 %), pas un besoin mesuré de la plante : le modèle l'approxime, il ne l'optimise pas.",
+    "Non démontré meilleur que les références simples (moyenne, régression linéaire) : voir docs/PHASE2_results.md.",
+    "Une prédiction reste toujours entre le minimum et le maximum des cibles d'entraînement (un Random Forest ne prédit pas hors de cette plage).",
+    "Les entrées sont des MOYENNES SUR L'HEURE PRÉCÉDENTE, pas des lectures instantanées.",
+    "Aucun signal de l'humidité du sol n'a été visible en exploration (rho de Spearman d'environ -0,1) : faire varier cette entrée peut ne pas changer, ou changer de façon non monotone, la quantité prédite.",
+    "Le modèle estime une quantité sachant qu'on irrigue : il ne décide pas quand irriguer.",
+    "Unité de la cible non résolue : unités du compteur (u.c.), jamais des litres.",
+    "Résultats de simulation : aucune validation sur du matériel réel."
+  ]
+}
