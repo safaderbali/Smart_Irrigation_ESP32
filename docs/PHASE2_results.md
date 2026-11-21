@@ -211,7 +211,7 @@ l'évaluation.
 - [ ] Confirmation de l'unité du compteur par les auteurs (inchangé).
 - [ ] Analyse de sensibilité sur les lignes 2 et 3 : à définir après la décision, avec
       validation préalable.
-- [ ] Vérifier en Phase 3 que le DS18B20 existe dans Wokwi, si le jeu A ou B est conservé.
+- [x] Vérifier en Phase 3 que le DS18B20 existe dans Wokwi, si le jeu A ou B est conservé. Confirmé le 2026-11-21 : pièce wokwi-ds18b20 disponible.
 
 
 

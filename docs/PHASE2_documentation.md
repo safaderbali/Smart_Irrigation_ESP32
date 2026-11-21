@@ -124,7 +124,7 @@ python -m ml_model.sensitivity
 - [ ] Confirmation de l'unité du compteur (échange éventuel avec les auteurs du jeu de données).
 - [ ] Vérification de la licence du jeu de données sur Mendeley.
 - [ ] Analyse de sensibilité sur les lignes 2 et 3 (à définir et à valider avant exécution).
-- [ ] Disponibilité du DS18B20 dans Wokwi (Phase 3).
+- [x] Disponibilité du DS18B20 dans Wokwi (Phase 3). Confirmé le 2026-11-21 : pièce wokwi-ds18b20 disponible.
 - [ ] Règle de déclenchement, débit de pompe en u.c./min, facteur d'accélération du temps (Phases 3 à 5).
 - [ ] Option 4 (second jeu de données), non examinée.
 
