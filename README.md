@@ -43,3 +43,13 @@ python -m ml_model.build_training_table
 
 - Belli et al., Mendeley Data V2, doi:10.17632/35wh56287y.2
 - Belli et al., Data in Brief 60 (2025) 111521, doi:10.1016/j.dib.2025.111521
+
+
+## Phase 2 : modèle de prédiction (terminée)
+
+Random Forest (jeu A : humidité et température du sol, température et humidité de l'air, moyennes sur l'heure précédente), entraîné sur 17 jours d'irrigation. Le modèle n'est **pas démontré meilleur** que les références simples ; la quantité prédite (en unités du compteur, jamais en litres) sert de **démonstration du pipeline** simulé, sans interprétation agronomique.
+
+- Modèle et fiche : `ml_model/artifacts/`
+- Prédiction avec contrôle du domaine : `python -m ml_model.predict --soil-hum 20 --soil-temp 24 --air-temp 30 --air-rh 50`
+- Tests : `python -m pytest tests -v`
+- Documentation complète : `docs/PHASE2_documentation.md` ; résultats et décisions : `docs/PHASE2_results.md`

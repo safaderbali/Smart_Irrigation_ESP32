@@ -207,7 +207,7 @@ l'évaluation.
 ## 9. Points ouverts
 
 - [ ] Décision sur le modèle (options 1 à 4).
-- [ ] Si le Random Forest est conservé : choix entre le jeu A et le jeu B.
+- [x] Si le Random Forest est conservé : choix entre le jeu A et le jeu B.
 - [ ] Confirmation de l'unité du compteur par les auteurs (inchangé).
 - [ ] Analyse de sensibilité sur les lignes 2 et 3 : à définir après la décision, avec
       validation préalable.
