@@ -53,3 +53,11 @@ Random Forest (jeu A : humidité et température du sol, température et humidit
 - Prédiction avec contrôle du domaine : `python -m ml_model.predict --soil-hum 20 --soil-temp 24 --air-temp 30 --air-rh 50`
 - Tests : `python -m pytest tests -v`
 - Documentation complète : `docs/PHASE2_documentation.md` ; résultats et décisions : `docs/PHASE2_results.md`
+
+
+## Phase 3 : circuit ESP32 simulé (Wokwi)
+
+ESP32 virtuel avec DHT22, DS18B20 (température du sol), potentiomètre (humidité du sol), LDR, écran LCD 20x4, relais et LED (pompe). La pompe se commande par `on <secondes>` / `off` / `status` dans le moniteur série. Aucun réseau pour l'instant (Phase 4). Résultats de simulation uniquement.
+
+- Projet Wokwi : `esp32_wokwi/` (`sketch.ino`, `diagram.json`, `libraries.txt`)
+- Documentation : `docs/PHASE3_documentation.md`
