@@ -1,6 +1,10 @@
-// smart-irrigation-esp32 : sketch.ino, etape 3.3 (capteurs + LCD + commande de la pompe, sans Wi-Fi)
+// smart-irrigation-esp32 : sketch.ino, etape 3.4
+// Capteurs + LCD + commande de la pompe (sans Wi-Fi).
+// Version "performances" : boucle non bloquante, DS18B20 non bloquant, cache LCD, delay(10).
 #include <math.h>
 #include <ctype.h>
+#include <stdio.h>
+#include <string.h>
 #include <DHT.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
@@ -14,11 +18,11 @@ const int PIN_SOIL = 34;      // potentiometre : humidite du sol simulee (ADC1)
 const int PIN_LDR = 35;       // LDR, sortie analogique AO (ADC1)
 const int PIN_RELAY = 26;     // module relais (pompe)
 const int PIN_LED_PUMP = 27;  // LED temoin de la pompe
-// Ecran LCD I2C : SDA = GPIO 21, SCL = GPIO 22 (broches I2C par defaut de l'ESP32)
+const int PIN_SDA = 21;       // ecran LCD I2C
+const int PIN_SCL = 22;
 
 // ---- Pompe ----
-// Niveau qui ACTIVE le relais. Si, a l'etape de test, le relais est actif quand la pompe est
-// arretee (et inversement), mettre LOW ici.
+// Niveau qui ACTIVE le relais (verifie en simulation : ON = HIGH). Un seul endroit a modifier.
 const int RELAY_ON_LEVEL = HIGH;
 const int RELAY_OFF_LEVEL = (RELAY_ON_LEVEL == HIGH) ? LOW : HIGH;
 const unsigned long PUMP_MAX_S = 600;   // limite de securite de la simulation (secondes)
@@ -32,8 +36,17 @@ const float LDR_GAMMA = 0.7;            // = attribut "gamma" de la piece LDR
 const float LDR_RL10 = 50;              // = attribut "rl10" de la piece LDR (kOhm)
 const float LDR_R_FIXED = 10000.0;      // resistance fixe du module LDR (10 kOhm)
 
+// ---- JOUR / NUIT ----
+// Mesures Wokwi : plus la valeur brute est ELEVEE, plus il fait SOMBRE (500 lux -> 1001, 55 lux -> 2468).
+// Seuil central 2000 (environ 107 lux) avec une hysteresis de +/-100 pour eviter le clignotement.
+const int LDR_NIGHT_RAW = 2100;         // brut > 2100 -> NUIT
+const int LDR_DAY_RAW = 1900;           // brut < 1900 -> JOUR (entre les deux : etat inchange)
+
+// ---- Temporisations ----
 const unsigned long SENSOR_PERIOD_MS = 2000;  // le DHT22 ne se lit pas plus vite que toutes les 2 s
 const unsigned long LCD_PERIOD_MS = 500;
+const unsigned long DS_CONVERSION_MS = 750;   // conversion 12 bits du DS18B20
+const unsigned long DS_RETRY_MS = 5000;       // nouvelle recherche du DS18B20 s'il est absent
 const int LCD_COLS = 20, LCD_ROWS = 4;
 
 DHT dht(PIN_DHT, DHT22);
@@ -41,18 +54,37 @@ OneWire oneWire(PIN_DS18B20);
 DallasTemperature ds18b20(&oneWire);
 LiquidCrystal_I2C lcd(0x27, LCD_COLS, LCD_ROWS);
 
-// Dernieres mesures
+// Dernieres mesures. NAN = mesure invalide : aucune valeur perimee n'est conservee.
 float airT = NAN, airRH = NAN, soilT = NAN, lux = NAN;
-bool soilT_ok = false;
 int soilRaw = 0, ldrRaw = 0;
+bool isNight = false;
+
+// DS18B20 (non bloquant)
+DeviceAddress dsAddress;
+bool dsFound = false;
+bool dsPending = false;
+unsigned long lastDsRequestMs = 0, lastDsDetectMs = 0;
 
 // Etat de la pompe
 bool pumpOn = false;
 unsigned long pumpEndMs = 0;
 
 unsigned long lastSensorMs = 0, lastLcdMs = 0;
-char cmdBuf[32];
+
+// Reception serie (sans String)
+const int CMD_BUF_SIZE = 32;
+char cmdBuf[CMD_BUF_SIZE];
 int cmdLen = 0;
+bool cmdOverflow = false;
+
+// Cache LCD : contenu actuellement affiche sur chaque ligne
+char lcdShown[LCD_ROWS][LCD_COLS + 1];
+
+// Resultat d'une commande (utile pour acquitter une commande MQTT plus tard)
+enum CmdResult { CMD_OK, CMD_EMPTY, CMD_BAD_ARG, CMD_UNKNOWN };
+
+bool dhtOk() { return !isnan(airT) && !isnan(airRH); }
+bool dsOk() { return !isnan(soilT); }
 
 float soilPercent(int raw) {
   return SOIL_PCT_MIN + (SOIL_PCT_MAX - SOIL_PCT_MIN) * raw / ADC_MAX;
@@ -67,13 +99,15 @@ float ldrLux(int raw) {
   return isfinite(l) ? l : NAN;
 }
 
-// Ecrit une ligne de 20 caracteres (complete par des espaces pour effacer l'ancien texte).
+// Ecrit une ligne de 20 caracteres, SEULEMENT si son contenu a change depuis le dernier affichage.
 // L'ecran n'affiche pas les accents : tous les messages sont en ASCII.
 void lcdLine(int row, const char *text) {
   char buf[LCD_COLS + 1];
   snprintf(buf, sizeof(buf), "%-*.*s", LCD_COLS, LCD_COLS, text);
+  if (strcmp(buf, lcdShown[row]) == 0) return;
   lcd.setCursor(0, row);
   lcd.print(buf);
+  strcpy(lcdShown[row], buf);
 }
 
 // ---------------------------------------------------------------- Pompe
@@ -99,28 +133,41 @@ long pumpRemainingS() {
   return ms > 0 ? (ms + 999) / 1000 : 0;
 }
 
-// Commandes tapees dans le moniteur serie :  on <secondes>  |  off  |  status
-void handleCommand(char *line) {
+// ---------------------------------------------------------------- Commandes
+// Point d'entree UNIQUE des commandes : "on <secondes>" | "off" | "status".
+// Appelee par le moniteur serie ; plus tard, la meme fonction recevra les commandes MQTT
+// (le texte recu doit simplement etre termine par '\0'). Insensible a la casse.
+CmdResult executeCommand(const char *text) {
+  char line[CMD_BUF_SIZE];
+  strncpy(line, text, sizeof(line) - 1);
+  line[sizeof(line) - 1] = '\0';
   for (char *p = line; *p; ++p) *p = tolower((unsigned char)*p);
+
   char word[16] = "";
   long n = -1;
   int k = sscanf(line, "%15s %ld", word, &n);
-  if (k < 1) return;
+  if (k < 1) return CMD_EMPTY;
+
   if (strcmp(word, "on") == 0) {
     if (k < 2 || n <= 0 || n > (long)PUMP_MAX_S) {
       Serial.printf("Commande refusee : utiliser  on <secondes>  avec 1 <= secondes <= %lu\n", PUMP_MAX_S);
-    } else {
-      pumpStart((unsigned long)n);
+      return CMD_BAD_ARG;
     }
-  } else if (strcmp(word, "off") == 0) {
+    pumpStart((unsigned long)n);
+    return CMD_OK;
+  }
+  if (strcmp(word, "off") == 0) {
     if (pumpOn) pumpStop("commande off");
     else Serial.println("La pompe est deja arretee.");
-  } else if (strcmp(word, "status") == 0) {
+    return CMD_OK;
+  }
+  if (strcmp(word, "status") == 0) {
     if (pumpOn) Serial.printf("Pompe ON, reste %ld s\n", pumpRemainingS());
     else Serial.println("Pompe OFF");
-  } else {
-    Serial.println("Commande inconnue. Commandes : on <secondes> | off | status");
+    return CMD_OK;
   }
+  Serial.println("Commande inconnue. Commandes : on <secondes> | off | status");
+  return CMD_UNKNOWN;
 }
 
 void readSerial() {
@@ -128,61 +175,116 @@ void readSerial() {
     char c = (char)Serial.read();
     if (c == '\r') continue;
     if (c == '\n') {
-      cmdBuf[cmdLen] = '\0';
+      if (cmdOverflow) {
+        Serial.println("Commande trop longue : ignoree");
+      } else {
+        cmdBuf[cmdLen] = '\0';
+        executeCommand(cmdBuf);
+      }
       cmdLen = 0;
-      handleCommand(cmdBuf);
-    } else if (cmdLen < (int)sizeof(cmdBuf) - 1) {
+      cmdOverflow = false;
+    } else if (cmdLen < CMD_BUF_SIZE - 1) {
       cmdBuf[cmdLen++] = c;
+    } else {
+      cmdOverflow = true;   // le reste de la ligne est ignore jusqu'au retour a la ligne
     }
   }
 }
 
-// ---------------------------------------------------------------- Capteurs
+// ---------------------------------------------------------------- DS18B20 non bloquant
+void startDsConversion() {
+  if (!dsFound || dsPending) return;
+  ds18b20.requestTemperatures();      // retourne immediatement (setWaitForConversion(false))
+  lastDsRequestMs = millis();
+  dsPending = true;
+}
+
+// Recherche le DS18B20 (au demarrage, puis toutes les DS_RETRY_MS s'il est absent).
+void detectDs() {
+  lastDsDetectMs = millis();
+  dsPending = false;
+  ds18b20.begin();
+  ds18b20.setWaitForConversion(false);
+  dsFound = ds18b20.getAddress(dsAddress, 0);
+  if (dsFound) {
+    ds18b20.setResolution(dsAddress, 12);
+    Serial.println("DS18B20 detecte.");
+    startDsConversion();
+  }
+}
+
+void updateDsSensor() {
+  unsigned long now = millis();
+
+  if (!dsFound) {
+    soilT = NAN;
+    if (now - lastDsDetectMs >= DS_RETRY_MS) detectDs();
+    return;
+  }
+
+  if (dsPending && now - lastDsRequestMs >= DS_CONVERSION_MS) {
+    float v = ds18b20.getTempC(dsAddress);
+    dsPending = false;
+    if (v != DEVICE_DISCONNECTED_C && v >= -55.0 && v <= 125.0) {
+      soilT = v;
+    } else {
+      soilT = NAN;           // pas de valeur perimee
+      dsFound = false;       // le capteur sera recherche a nouveau
+      lastDsDetectMs = now;
+    }
+  }
+
+  if (dsFound && !dsPending && now - lastDsRequestMs >= SENSOR_PERIOD_MS) startDsConversion();
+}
+
+// ---------------------------------------------------------------- Autres capteurs
 void readSensors() {
-  airT = dht.readTemperature();
-  airRH = dht.readHumidity();
-  ds18b20.requestTemperatures();
-  soilT = ds18b20.getTempCByIndex(0);
-  soilT_ok = (soilT != DEVICE_DISCONNECTED_C);
+  float t = dht.readTemperature();
+  float h = dht.readHumidity();
+  if (isnan(t) || isnan(h)) { airT = NAN; airRH = NAN; }   // pas de valeur perimee
+  else { airT = t; airRH = h; }
+
   soilRaw = analogRead(PIN_SOIL);
   ldrRaw = analogRead(PIN_LDR);
   lux = ldrLux(ldrRaw);
+  if (ldrRaw > LDR_NIGHT_RAW) isNight = true;
+  else if (ldrRaw < LDR_DAY_RAW) isNight = false;
 
   Serial.printf("[%5lu s] ", millis() / 1000);
   if (isnan(airT)) Serial.print("air_T=ERREUR | ");
   else Serial.printf("air_T=%.1f C | ", airT);
   if (isnan(airRH)) Serial.print("air_RH=ERREUR | ");
   else Serial.printf("air_RH=%.1f %% | ", airRH);
-  if (!soilT_ok) Serial.print("soil_T=ERREUR | ");
+  if (!dsOk()) Serial.print("soil_T=ERREUR | ");
   else Serial.printf("soil_T=%.2f C | ", soilT);
   Serial.printf("soil_hum=%.1f %% (brut %d) | ", soilPercent(soilRaw), soilRaw);
   if (isnan(lux)) Serial.printf("lux=n/a (brut %d) | ", ldrRaw);
   else Serial.printf("lux=%.0f (brut %d) | ", lux, ldrRaw);
-  Serial.printf("pompe=%s\n", pumpOn ? "ON" : "OFF");
+  Serial.printf("%s | pompe=%s\n", isNight ? "NUIT" : "JOUR", pumpOn ? "ON" : "OFF");
 }
 
 // ---------------------------------------------------------------- Ecran
 void updateLcd() {
   char line[32];
-  if (isnan(airT) || isnan(airRH)) snprintf(line, sizeof(line), "Air  ERREUR DHT22");
+  if (!dhtOk()) snprintf(line, sizeof(line), "Air  ERREUR DHT22");
   else snprintf(line, sizeof(line), "Air %4.1fC  HR %3.0f%%", airT, airRH);
   lcdLine(0, line);
 
-  if (!soilT_ok) snprintf(line, sizeof(line), "Sol ERR  Hum %4.1f%%", soilPercent(soilRaw));
+  if (!dsOk()) snprintf(line, sizeof(line), "Sol ERR  Hum %4.1f%%", soilPercent(soilRaw));
   else snprintf(line, sizeof(line), "Sol %4.1fC Hum %4.1f%%", soilT, soilPercent(soilRaw));
   lcdLine(1, line);
 
-  if (isnan(lux)) snprintf(line, sizeof(line), "Lumiere n/a");
-  else snprintf(line, sizeof(line), "Lumiere %5.0f lux", lux);
+  if (isnan(lux)) snprintf(line, sizeof(line), "Lum n/a      %s", isNight ? "NUIT" : "JOUR");
+  else snprintf(line, sizeof(line), "Lum %5.0f lux %s", lux, isNight ? "NUIT" : "JOUR");
   lcdLine(2, line);
 
-  // Ligne 3 : message d'etat ou d'action
-  bool sensorsOk = !isnan(airT) && !isnan(airRH) && soilT_ok;
+  // Ligne 4 : message d'etat ou d'action
   if (pumpOn) snprintf(line, sizeof(line), "POMPE ON  reste %lds", pumpRemainingS());
-  else snprintf(line, sizeof(line), "Pompe OFF | %s", sensorsOk ? "Capt. OK" : "ERR capt");
+  else snprintf(line, sizeof(line), "Pompe OFF | %s", (dhtOk() && dsOk()) ? "Capt. OK" : "ERR capt");
   lcdLine(3, line);
 }
 
+// ---------------------------------------------------------------- Programme
 void setup() {
   // La sortie du relais est mise au niveau "arret" AVANT d'etre configuree en sortie
   digitalWrite(PIN_RELAY, RELAY_OFF_LEVEL);
@@ -192,36 +294,48 @@ void setup() {
 
   Serial.begin(115200);
   delay(500);
+  analogReadResolution(12);
+  Wire.begin(PIN_SDA, PIN_SCL);
   dht.begin();
   ds18b20.begin();
+  ds18b20.setWaitForConversion(false);
   lcd.init();
   lcd.backlight();
   lcdLine(0, "Irrigation IA");
   lcdLine(1, "Simulation Wokwi");
   lcdLine(2, "Demarrage...");
+
   Serial.println();
-  Serial.println("=== Etape 3.3 : capteurs + LCD + commande de la pompe (sans Wi-Fi) ===");
+  Serial.println("=== Etape 3.4 : capteurs + LCD + commande de la pompe (sans Wi-Fi) ===");
   Serial.printf("DS18B20 detectes : %d (attendu : 1)\n", ds18b20.getDeviceCount());
   Serial.printf("Humidite du sol simulee : potentiometre 0..%d -> %.0f..%.0f %%\n",
                 ADC_MAX, SOIL_PCT_MIN, SOIL_PCT_MAX);
   Serial.printf("Commandes (moniteur serie) : on <secondes> | off | status   (max %lu s)\n", PUMP_MAX_S);
-  delay(1500);
+
+  detectDs();          // lance la premiere conversion si le capteur est present
+  delay(1500);         // laisse le temps a la premiere conversion (750 ms)
+  updateDsSensor();
   readSensors();
   updateLcd();
   lastSensorMs = lastLcdMs = millis();
 }
 
 void loop() {
+  delay(10);   // laisse du temps a l'emulation Wokwi (vitesse de simulation) ; latence negligeable
+
   readSerial();
 
   if (pumpOn && (long)(millis() - pumpEndMs) >= 0) pumpStop("duree ecoulee");
 
-  if (millis() - lastSensorMs >= SENSOR_PERIOD_MS) {
-    lastSensorMs = millis();
+  updateDsSensor();
+
+  unsigned long now = millis();
+  if (now - lastSensorMs >= SENSOR_PERIOD_MS) {
+    lastSensorMs = now;
     readSensors();
   }
-  if (millis() - lastLcdMs >= LCD_PERIOD_MS) {
-    lastLcdMs = millis();
+  if (now - lastLcdMs >= LCD_PERIOD_MS) {
+    lastLcdMs = now;
     updateLcd();
   }
 }

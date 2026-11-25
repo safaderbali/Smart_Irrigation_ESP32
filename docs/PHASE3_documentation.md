@@ -1,7 +1,7 @@
 # Phase 3 : circuit ESP32 simulé (Wokwi)
 
 Projet : système d'irrigation intelligent basé sur l'intelligence artificielle (tomate), **entièrement simulé**.
-Dernière mise à jour : 2026-11-22.
+Dernière mise à jour : 2026-11-25.
 
 ## 1. Statut et portée
 
@@ -71,7 +71,7 @@ Choix de broches : GPIO 34 et 35 sont sur l'ADC1 (l'ADC2 est inutilisable quand 
 | Pompe : démarrage et arrêt manuel | `on 20` puis `off` ; `on 10` puis `off` | Journal |
 | Pompe : arrêt automatique | `on 3` : arrêt à 19 s | Journal |
 | Refus de commandes invalides | 3 refus observés (`on 0`, `on abc`, `on 9999`) | Journal |
-| Commande inconnue (`bonjour`), `status` | non observés | |
+| Commande inconnue (`bonjour`), `status` | observés avec la version 3.4 (« Commande inconnue… », « Pompe OFF », « Pompe ON, reste 18 s ») | Journal |
 | LED du relais | allumée quand la pompe est active, éteinte sinon | Rapporté |
 | Décompte à l'écran, LED verte pendant l'arrosage | conformes | Rapporté |
 
@@ -108,7 +108,75 @@ Pour recharger le projet : créer un projet Wokwi **ESP32 (Arduino)** et remplac
 
 - [ ] Mapping de l'humidité du sol : 14 à 30 % ou 14 à 29,8 % (domaine d'entraînement).
 - [ ] Confirmation du rôle du LDR (D18).
-- [ ] Observation de la commande `status` et d'une commande inconnue dans Wokwi.
+- [x] Observation de la commande `status` et d'une commande inconnue dans Wokwi (journal de la version 3.4).
 - [ ] Test du potentiomètre au milieu.
 - [ ] Versions exactes des bibliothèques.
 - [ ] Moyennes sur l'heure, règle de déclenchement, débit de pompe et facteur d'accélération (Phase 5).
+
+---
+
+## Étape 3.4 : version « performances » du sketch (clôture de la Phase 3)
+
+`esp32_wokwi/sketch.ino` est remplacé par la version 3.4. Elle conserve toutes les fonctions de l'étape 3.3
+(capteurs, LCD, commande de la pompe, sans Wi-Fi) et modifie la structure pour améliorer la vitesse de simulation.
+Le circuit (`diagram.json`) et les bibliothèques (`libraries.txt`) ne changent pas.
+
+### Pourquoi cette version
+
+Wokwi exécute le microcontrôleur instruction par instruction. Une boucle qui tourne à vide, des écritures I2C
+inutiles ou une lecture bloquante du DS18B20 font baisser l'indicateur de vitesse de simulation. Les mesures initiales
+étaient de 8 à 9 % (sans `delay(10)`).
+
+### Modifications
+
+| Changement | Effet |
+|---|---|
+| `delay(10)` au début de `loop()` | Laisse du temps à l'émulation (recommandation de la FAQ Wokwi). Latence des commandes et précision de la pompe : environ 10 ms. |
+| DS18B20 non bloquant | `setWaitForConversion(false)` : la conversion (750 ms, 12 bits) est lancée puis lue plus tard, sans bloquer la boucle. Une mesure toutes les 2 s. |
+| Redétection du DS18B20 | Recherche au démarrage, puis toutes les 5 s s'il est absent ou s'il cesse de répondre. |
+| Cache LCD | Une ligne n'est réécrite que si son contenu change. La fréquence de contrôle reste de 500 ms. |
+| Pas de valeur périmée | Une mesure invalide vaut `NAN` : `ERREUR` dans le Serial et sur la LCD. Aucune ancienne valeur n'est réaffichée comme actuelle. |
+| JOUR / NUIT | Plus la valeur brute de la LDR est élevée, plus il fait sombre (mesures Wokwi : 500 lux ↔ brut 1001, 55 lux ↔ brut 2468). NUIT si brut > 2100, JOUR si brut < 1900 (hystérésis ; seuil central 2000, environ 107 lux). |
+| `executeCommand(texte)` | Point d'entrée unique des commandes `on <secondes>`, `off`, `status` (insensible à la casse). Le moniteur série l'utilise déjà ; les commandes MQTT de la Phase 4 pourront l'appeler avec une chaîne terminée par `\0`. Retourne `CMD_OK`, `CMD_EMPTY`, `CMD_BAD_ARG` ou `CMD_UNKNOWN`. |
+| Durée supérieure à 600 s | Refusée explicitement (comme avant), avec le message d'usage. |
+| Ligne série trop longue | Ignorée en entier (message « Commande trop longue : ignorée »). |
+
+### Fonctions conservées (étape 3.3)
+
+Lecture DHT22, DS18B20 et potentiomètre (14 à 30 %), conversion LDR en lux (indicatif), pompe non bloquante
+(relais actif à HIGH, LED, limite de 600 s), compte à rebours « POMPE ON reste Ns » sur la LCD, messages
+« La pompe est deja arretee. » et « Commande inconnue », marqueurs `ERREUR`, nombre de DS18B20 détectés au démarrage.
+
+### Vérifications
+
+**Dans Wokwi (essais de l'étudiante) :** les 4 lignes de la LCD et JOUR/NUIT ; relais et LED actifs ensemble pendant
+l'arrosage ; compte à rebours sur la LCD ; `ON 3` en majuscules ; refus de `on 601` ; DS18B20 redétecté après avoir été
+absent au démarrage puis rebranché ; journal série cohérent (durées de pompe exactes, `status`, messages).
+
+**Sur un banc logiciel hors Wokwi (bibliothèques simulées, 8000 itérations) :** compilation sans avertissement
+(`-Wall -Wextra`) ; scénario de commandes ; état relais/LED toujours égal à l'état de la pompe ; hystérésis de la LDR ;
+panne et retour du DHT22 ; DS18B20 débranché/rebranché et absent au démarrage ; écran identique avec et sans cache sur
+34 changements d'écran ; aucun `delay` supérieur à 10 ms dans la boucle.
+
+### Vitesse de simulation
+
+Mesures faites dans Wokwi, sur la même machine :
+
+- ancienne version : jusqu'à environ 65 % ;
+- version 3.4 : le plus souvent entre 80 et 103 %, avec des creux vers 75 %.
+
+L'indicateur est bruité (valeurs au-dessus de 100 %, écarts selon l'alimentation et la charge de la machine).
+Conclusion retenue : pas de dégradation visible par rapport à l'ancienne version. Aucune valeur de vitesse n'est garantie.
+Le Wi-Fi et le MQTT de la Phase 4 ajouteront de la charge : la vitesse sera mesurée de nouveau à ce moment.
+
+### Points non vérifiés ou limites
+
+- Passage de `millis()` après environ 49 jours : non testé (le code utilise des comparaisons par différence).
+- Seuil JOUR → NUIT à 2100 : transition observée à partir de 3875 (NUIT) et 365 (JOUR) ; l'hystérésis n'a pas été
+  observée dans Wokwi (seulement sur le banc logiciel).
+- Écran LCD réel : seul l'état logique des lignes et l'affichage Wokwi ont été vérifiés.
+- Versions des bibliothèques : non figées dans `libraries.txt`.
+- La température du sol utilisée dans les essais (33,88 °C) est hors du domaine d'entraînement du modèle
+  (19,70 à 27,32 °C) : à régler dans ce domaine pour les essais de la Phase 5.
+- Optimisations possibles, non appliquées : écriture LCD limitée aux caractères modifiés, reconstruction des textes
+  seulement si les données changent, calculs en simple précision. À reconsidérer après mesure avec le Wi-Fi.
