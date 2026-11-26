@@ -82,7 +82,7 @@ Choix de broches : GPIO 34 et 35 sont sur l'ADC1 (l'ADC2 est inutilisable quand 
 1. Tout est simulé ; les curseurs ne reproduisent pas la variabilité de vrais capteurs.
 2. Le modèle attend des **moyennes sur l'heure précédente**, alors que l'ESP32 envoie des valeurs instantanées : à traiter en Phase 5 (moyenne glissante, facteur d'accélération, ou approximation documentée).
 3. Les bibliothèques ne sont **pas figées** (`libraries.txt` sans numéros de version) : Wokwi installe la dernière version à chaque compilation. Dernier test réussi : 2026-11-21.
-4. La simulation Wokwi tourne plus lentement que le temps réel (affichage de 24 % lors d'un test). Les durées de la pompe sont mesurées par l'horloge de l'ESP32 simulé et restent cohérentes avec les mesures.
+4. La simulation Wokwi tourne plus lentement que le temps réel (affichage de 24 % lors d'un test de l'ancienne version ; mesures plus récentes dans l'étape 3.4 plus bas). Les durées de la pompe sont mesurées par l'horloge de l'ESP32 simulé et restent cohérentes avec les mesures.
 5. La documentation Wokwi du module relais (modes `npn` et `pnp`) est ambiguë sur le sens d'activation : le sens a été déterminé par test et non déduit de la documentation.
 6. La formule du lux vient de la documentation Wokwi ; le LDR est informatif.
 7. La nécessité de la résistance de rappel du DS18B20 en simulation n'a pas été vérifiée dans la documentation.
@@ -137,7 +137,7 @@ inutiles ou une lecture bloquante du DS18B20 font baisser l'indicateur de vitess
 | Cache LCD | Une ligne n'est réécrite que si son contenu change. La fréquence de contrôle reste de 500 ms. |
 | Pas de valeur périmée | Une mesure invalide vaut `NAN` : `ERREUR` dans le Serial et sur la LCD. Aucune ancienne valeur n'est réaffichée comme actuelle. |
 | JOUR / NUIT | Plus la valeur brute de la LDR est élevée, plus il fait sombre (mesures Wokwi : 500 lux ↔ brut 1001, 55 lux ↔ brut 2468). NUIT si brut > 2100, JOUR si brut < 1900 (hystérésis ; seuil central 2000, environ 107 lux). |
-| `executeCommand(texte)` | Point d'entrée unique des commandes `on <secondes>`, `off`, `status` (insensible à la casse). Le moniteur série l'utilise déjà ; les commandes MQTT de la Phase 4 pourront l'appeler avec une chaîne terminée par `\0`. Retourne `CMD_OK`, `CMD_EMPTY`, `CMD_BAD_ARG` ou `CMD_UNKNOWN`. |
+| `executeCommand(texte)` | Point d'entrée unique des commandes `on <secondes>`, `off`, `status` (insensible à la casse). Le moniteur série l'utilise déjà ; les commandes reçues par le réseau en Phase 4 (MQTT ou HTTP, choix à faire) pourront l'appeler avec une chaîne terminée par `\0`. Retourne `CMD_OK`, `CMD_EMPTY`, `CMD_BAD_ARG` ou `CMD_UNKNOWN`. |
 | Durée supérieure à 600 s | Refusée explicitement (comme avant), avec le message d'usage. |
 | Ligne série trop longue | Ignorée en entier (message « Commande trop longue : ignorée »). |
 
@@ -149,9 +149,14 @@ Lecture DHT22, DS18B20 et potentiomètre (14 à 30 %), conversion LDR en lux (in
 
 ### Vérifications
 
-**Dans Wokwi (essais de l'étudiante) :** les 4 lignes de la LCD et JOUR/NUIT ; relais et LED actifs ensemble pendant
-l'arrosage ; compte à rebours sur la LCD ; `ON 3` en majuscules ; refus de `on 601` ; DS18B20 redétecté après avoir été
-absent au démarrage puis rebranché ; journal série cohérent (durées de pompe exactes, `status`, messages).
+**Dans Wokwi :**
+
+- Observé dans le journal série : messages de démarrage et détection du DS18B20 ; lignes de mesures toutes les 2 s ;
+  durées de pompe exactes ; arrêt par `off` ; `status` ; refus d'une commande ; « La pompe est deja arretee. » ;
+  « Commande inconnue » ; JOUR/NUIT avec les lux (brut 3140 : 18 lux, NUIT ; brut 365 : 2758 lux, JOUR).
+- Rapporté par l'utilisatrice, non vu dans les sorties : les 4 lignes de la LCD et JOUR/NUIT à l'écran ; relais et LED
+  actifs ensemble ; compte à rebours sur la LCD ; `ON 3` en majuscules ; refus de `on 601` ; DS18B20 redétecté après
+  avoir été absent au démarrage puis rebranché.
 
 **Sur un banc logiciel hors Wokwi (bibliothèques simulées, 8000 itérations) :** compilation sans avertissement
 (`-Wall -Wextra`) ; scénario de commandes ; état relais/LED toujours égal à l'état de la pompe ; hystérésis de la LDR ;
@@ -160,14 +165,14 @@ panne et retour du DHT22 ; DS18B20 débranché/rebranché et absent au démarrag
 
 ### Vitesse de simulation
 
-Mesures faites dans Wokwi, sur la même machine :
+Valeurs rapportées par l'utilisatrice (indicateur de vitesse de Wokwi, non enregistrées), sur la même machine :
 
 - ancienne version : jusqu'à environ 65 % ;
 - version 3.4 : le plus souvent entre 80 et 103 %, avec des creux vers 75 %.
 
 L'indicateur est bruité (valeurs au-dessus de 100 %, écarts selon l'alimentation et la charge de la machine).
 Conclusion retenue : pas de dégradation visible par rapport à l'ancienne version. Aucune valeur de vitesse n'est garantie.
-Le Wi-Fi et le MQTT de la Phase 4 ajouteront de la charge : la vitesse sera mesurée de nouveau à ce moment.
+Le Wi-Fi et le protocole réseau de la Phase 4 ajouteront de la charge : la vitesse sera mesurée de nouveau à ce moment.
 
 ### Points non vérifiés ou limites
 
@@ -175,6 +180,7 @@ Le Wi-Fi et le MQTT de la Phase 4 ajouteront de la charge : la vitesse sera mesu
 - Seuil JOUR → NUIT à 2100 : transition observée à partir de 3875 (NUIT) et 365 (JOUR) ; l'hystérésis n'a pas été
   observée dans Wokwi (seulement sur le banc logiciel).
 - Écran LCD réel : seul l'état logique des lignes et l'affichage Wokwi ont été vérifiés.
+- Le banc de test logiciel (bibliothèques simulées) n'est pas archivé dans le dépôt : ses résultats ne sont pas rejouables.
 - Versions des bibliothèques : non figées dans `libraries.txt`.
 - La température du sol utilisée dans les essais (33,88 °C) est hors du domaine d'entraînement du modèle
   (19,70 à 27,32 °C) : à régler dans ce domaine pour les essais de la Phase 5.
