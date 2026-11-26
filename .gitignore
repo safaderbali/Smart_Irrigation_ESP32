@@ -18,3 +18,8 @@ Thumbs.db
 
 # Donnees brutes volumineuses (on les documente, on ne les versionne pas)
 dataset/raw/
+# Secrets (complements Phase 4)
+.env.*
+!.env.example
+mqtt_credentials*
+*.secret

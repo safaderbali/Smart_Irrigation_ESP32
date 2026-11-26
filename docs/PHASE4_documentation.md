@@ -1,0 +1,144 @@
+# Phase 4 : liaison ThingSpeak (MQTT et HTTP), conception et premiers tests
+
+Projet : système d'irrigation intelligent basé sur l'intelligence artificielle (tomate), **entièrement simulé**.
+Dernière mise à jour : 2026-11-27.
+
+## 1. Statut et portée
+
+- Étapes faites : 4.1 (choix du protocole), 4.2 (conception des canaux), 4.3 (création des canaux et de l'appareil MQTT, tests de la chaîne depuis un PC).
+- **Pas encore faits** : 4.4 (sketch avec Wi-Fi et MQTT dans Wokwi), liaison avec Flask et le modèle (Phase 5), tableau de bord (Phase 6).
+- ThingSpeak est un vrai service en ligne ; les données envoyées sont **fictives** (simulation).
+- Aucun secret (clé d'API, identifiant ou mot de passe MQTT) dans ce document ni dans le dépôt.
+
+## 2. Décisions de la phase
+
+| N° | Décision | État |
+|---|---|---|
+| D22 | Architecture **mixte** : l'ESP32 utilise MQTT (publication des mesures, abonnement aux commandes) ; Flask utilise HTTP. Ce choix remplace D16 (« HTTP ») de la Phase 3, décision de l'utilisatrice du 2026-11-26. | Retenue |
+| D23 | **Deux canaux** ThingSpeak : A « mesures » (écrit par l'ESP32) et B « commandes » (écrit par Flask). Un seul rédacteur par canal. | Retenue |
+| D24 | Publication des mesures **toutes les 20 s** (marge de sécurité sur la limite de 15 s de la version gratuite, la simulation Wokwi pouvant tourner à environ 100 % du temps réel). | Retenue |
+| D25 | Commande dans **un seul champ texte** : `<id>:on <secondes>` ou `<id>:off` (exemple : `17:on 30`). | Retenue, validée par test (section 7) |
+| D26 | **Accusé de réception** dans le canal A, avec les mesures (champs `ack_id` et `ack_code`). | Retenue |
+| D27 | Compte MathWorks existant de l'utilisatrice ; **appareil MQTT dédié** au projet ; port **1883 sans TLS** pour la simulation (TLS éventuel en amélioration ultérieure). | Retenue |
+| D28 | Le LDR est publié en **valeur brute** (`light_raw`, 0 à 4095, plus élevé = plus sombre), sans conversion en lux, faute de calibration. JOUR/NUIT reste calculé sur l'ESP32. | Retenue |
+
+## 3. Architecture
+
+```
+                   mqtt3.thingspeak.com:1883
+ESP32 (Wokwi) ──── publie ──────────────► Canal A « Irrigation mesures »   ◄── lit (HTTP) ── Flask
+     ▲                                     (écrit par l'ESP32 seul)                           │
+     │                                                                                        │ modèle
+     └──── reçoit (abonné, champ 1) ◄────── Canal B « Irrigation commandes » ◄── écrit (HTTP) ┘
+```
+
+## 4. Canal A « Irrigation mesures » (identifiant 3599077)
+
+| Champ | Nom | Contenu | Unité |
+|---|---|---|---|
+| field1 | `air_temp` | température de l'air | °C |
+| field2 | `air_rh` | humidité de l'air | % |
+| field3 | `soil_temp` | température du sol (DS18B20) | °C |
+| field4 | `soil_hum` | humidité du sol simulée (14 à 30) | % |
+| field5 | `light_raw` | LDR, valeur brute ADC 12 bits | 0 à 4095, plus élevé = plus sombre |
+| field6 | `pump_on` | état de la pompe | 0 / 1 |
+| field7 | `ack_id` | identifiant de la dernière commande reçue | entier (0 = aucune depuis le démarrage) |
+| field8 | `ack_code` | résultat de cette commande | 0 aucune, 1 exécutée, 2 refusée (argument invalide ou hors 1 à 600), 3 inconnue ou mal formée |
+
+- Champ `status` du canal (« Show Status » coché) : état des capteurs, de la forme `dhtOK_dsOK_up1234` ou `dhtERR_dsOK_up1234` (`up` = secondes du `millis()` simulé ; caractères choisis pour ne pas exiger d'encodage dans l'URL).
+- Mesure invalide : le champ est **omis** du message (il apparaît vide dans ThingSpeak), jamais `nan`.
+- Un doublon (même identifiant que la dernière commande) est ignoré sans modifier l'accusé.
+- Message publié sur `channels/3599077/publish`, par exemple :
+  `field1=24.00&field2=40.0&field3=22.06&field4=17.4&field5=1001&field6=0&field7=17&field8=1&status=dhtOK_dsOK_up1234`
+- Canal **privé**.
+
+## 5. Canal B « Irrigation commandes » (identifiant 3599084)
+
+| Champ | Nom | Contenu |
+|---|---|---|
+| field1 | `command` | texte `<id>:on <secondes>` ou `<id>:off` ; **seul champ lu par l'ESP32** |
+| field2 | `pred_quantity` | quantité prédite par le modèle (u.c.), traçabilité |
+| field3 | `duration_s` | durée calculée (secondes), traçabilité |
+| field4 | `cmd_id` | identifiant (copie numérique) |
+| field5 à 8 | libres | réservés |
+
+- `<id>` : entier croissant de 1 à 9 chiffres, attribué par Flask.
+- Commandes acceptées par MQTT : `on <1 à 600>` et `off` (traitées par `executeCommand()` du sketch). `status` reste réservé au moniteur série.
+- Chaque écriture de Flask dans ce canal contient **toujours** `field1` : une écriture = une commande.
+- L'ESP32 s'abonne **uniquement** à `channels/3599084/subscribe/fields/field1` : il reçoit directement le texte de la commande.
+- Canal **privé**.
+
+## 6. Autorisations et secrets
+
+| Élément | Réglage |
+|---|---|
+| Appareil MQTT `esp32-irrigation` (dédié) | canal A : publication seule ; canal B : abonnement seul |
+| Flask, écriture du canal B | clé d'écriture (Write API Key) du canal B, en HTTPS |
+| Flask, lecture du canal A | clé de lecture (Read API Key) du canal A, en HTTPS |
+| Clé d'écriture du canal A | non utilisée, à garder secrète |
+
+- Les secrets sont conservés **hors du dépôt** (dossier personnel hors du projet) et chargés dans des variables d'environnement de la session : `TS_MQTT_CLIENT`, `TS_MQTT_USER`, `TS_MQTT_PASSWORD`, `TS_WRITE_KEY_B`, `TS_READ_KEY_A`.
+- `.gitignore` protège `.env`, `.env.*` (sauf `.env.example`), `secrets.h`, `mqtt_credentials*` et `*.secret`. Les fichiers modèles sans secret (`.env.example`, `secrets.h.example`) pourront être suivis.
+- Le port 1883 n'est pas chiffré : l'identifiant et le mot de passe **de l'appareil MQTT** circuleraient en clair (le mot de passe du compte MathWorks n'est pas utilisé par l'ESP32). La documentation de Wokwi indique que le trafic de sa passerelle publique est surveillé et déconseille d'y faire passer des données privées. Mesure retenue : appareil MQTT dédié au projet, sans réutilisation d'identifiants ailleurs.
+
+## 7. Tests de la chaîne (étape 4.3)
+
+Scripts : `tools/phase4_chain_test.py` et `tools/phase4_limits_test.py` (paho-mqtt 2.2.0, requests 2.34.2). Ils lisent les secrets dans l'environnement et n'affichent aucune valeur secrète. Tests exécutés les 2026-11-26 et 2026-11-27 depuis un PC (pas depuis Wokwi). Source : sorties des scripts transmises.
+
+| Test | Résultat |
+|---|---|
+| Connexion MQTT, port 1883, identifiants de l'appareil | `Success` |
+| Abonnements (champ 1 du canal B, puis flux complet) | `Granted QoS 0` |
+| Publication MQTT dans le canal A puis relecture HTTP | les 8 champs relus sont identiques à ceux publiés |
+| Champ `status` publié en MQTT | enregistré (`dhtOK_dsOK_up1234`) ; relu avec le paramètre `status=true` (sans lui, `last.json` ne l'inclut pas) |
+| Écriture HTTP dans le canal B avec `field1` | message reçu en MQTT, environ 1,5 s après l'envoi de la requête |
+| Texte `1:on 30` dans un champ | stocké tel quel |
+| Message reçu sur l'abonnement au champ 1 | **texte brut** de la commande (par exemple `1:on 30`) ; sur l'abonnement au flux complet : un JSON |
+| Écriture HTTP sans `field1` | aucun message sur l'abonnement au champ 1 |
+| Deux écritures HTTP à 6 s d'intervalle dans le canal B | la seconde est **refusée** : HTTP 200 avec le corps `0`, aucun message MQTT |
+| Écriture HTTP 16 s après la précédente | acceptée et reçue en MQTT |
+| Trois publications MQTT à 4 s d'intervalle dans le canal A | **les trois sont enregistrées** |
+
+Les entrées de test ont été effacées des deux canaux après les essais.
+
+## 8. Contraintes pour la suite
+
+1. **Flask doit traiter la réponse `0` comme un échec** : ThingSpeak refuse une écriture trop rapprochée sans erreur HTTP. Espacement minimal de 15 s entre deux écritures dans le canal B (20 s retenus) ; vérifier l'`entry_id` de la réponse et réessayer après le délai.
+2. **Un `off` écrit à moins de 15 s d'une autre commande dans le canal B est refusé.** Atténuations : durée maximale de 600 s, arrêt automatique de la pompe à la fin de la durée, `off` local sur le moniteur série.
+3. **QoS 0 uniquement** (aucun acquittement) : une commande peut se perdre. D'où l'identifiant de commande, l'accusé de réception dans le canal A (au plus 20 s de latence) et la réémission limitée côté Flask. Flask ne considère une commande exécutée qu'à réception de l'accusé.
+4. **L'identifiant de la dernière commande n'est pas conservé** entre deux démarrages de l'ESP32 : `ack_id` repasse à 0, que Flask interprète comme « aucune commande depuis le démarrage ».
+5. **Horodatage serveur en temps réel** : les dates des entrées sont celles de ThingSpeak, pas celles de l'horloge simulée de l'ESP32. Une heure représente 180 entrées à 20 s. Le facteur d'accélération du temps reste à décider (Phase 5) ; `up` dans `status` aide à comparer temps simulé et temps réel.
+6. **Champs vides** : Flask doit gérer les valeurs absentes (`null`) dans `last.json` et dans l'historique ; un enregistrement incomplet n'est pas donné au modèle.
+7. **Lecture du `status`** : ajouter `status=true` aux requêtes de lecture.
+8. **Sketch** : le message reçu n'est pas terminé par `\0` ; il faut le copier dans un tampon avec contrôle de longueur avant d'appeler `executeCommand()` (tampon de 32 octets). Vérifier l'arrêt de la pompe avant tout appel réseau, et espacer les tentatives de reconnexion, pour ne pas retarder l'arrêt de la pompe.
+9. **Quota** : en version gratuite, 3 millions de messages par an ; une publication toutes les 20 s en consomme environ 1,58 million par an. Chaque écriture (ESP32 ou Flask) compte.
+
+## 9. Limites et points non vérifiés
+
+- La **licence ThingSpeak** du compte n'a pas été lue : l'intervalle de 15 s est celui de la version gratuite.
+- **Différence MQTT / HTTP non expliquée** : le MQTT a accepté des publications à 4 s d'intervalle alors que l'HTTP a refusé une écriture à 6 s. La conception ne s'appuie pas sur cette tolérance (publication toutes les 20 s).
+- **Commande écrite pendant que l'ESP32 est déconnecté** : non testée (la documentation laisse penser qu'elle est perdue : QoS 0, pas de rétention documentée, abonnement terminé à la déconnexion).
+- **Connexion depuis Wokwi** (passerelle publique) : non testée. La documentation de Wokwi indique que les connexions sortantes sont prises en charge, que le MQTT est cité comme usage, et que la passerelle publique est plus lente et de stabilité moyenne.
+- **Effet du Wi-Fi et du MQTT sur la vitesse de simulation** : non mesuré.
+- Les limites de lecture, le nombre d'abonnements autorisés et leur comptage ne sont pas documentés pour la version gratuite dans les pages consultées.
+
+## 10. Sources
+
+- ThingSpeak, MQTT Basics : <https://www.mathworks.com/help/thingspeak/mqtt-basics.html>
+- ThingSpeak, Publish to a Channel Feed : <https://www.mathworks.com/help/thingspeak/publishtoachannelfeed.html>
+- ThingSpeak, Subscribe to a Channel Feed : <https://au.mathworks.com/help/thingspeak/subscribetoachannelfeed.html>
+- ThingSpeak, Subscribe to a Channel Field Feed : <https://au.mathworks.com/help/thingspeak/subscribetoachannelfieldfeed.html>
+- ThingSpeak, Troubleshoot MQTT Subscribe : <https://ch.mathworks.com/help/thingspeak/troubleshoot-MQTT-subscribe.html>
+- ThingSpeak, Licensing FAQ : <https://thingspeak.mathworks.com/pages/license_faq>
+- MATLAB Answers, Message update interval limit / MQTT subscriptions : <https://ch.mathworks.com/matlabcentral/answers/504006-message-update-interval-limit-mqtt-subscriptions>
+- Wokwi, ESP32 Wi-Fi : <https://docs.wokwi.com/guides/esp32-wifi>
+
+## 11. Points ouverts
+
+- [ ] Lire la licence ThingSpeak du compte et expliquer la différence MQTT / HTTP.
+- [ ] Tester la perte d'une commande écrite pendant que l'ESP32 est déconnecté.
+- [ ] Sketch Wi-Fi et MQTT dans Wokwi (étape 4.4), puis mesure de la vitesse de simulation.
+- [ ] Fichiers modèles `secrets.h.example` et `.env.example`.
+- [ ] Mettre à jour la décision D16 dans `docs/PHASE3_documentation.md` (remplacée par D22).
+- [ ] Étudier TLS (port 8883) si la vitesse de simulation le permet.
+- [ ] Phase 5 : Flask, moyennes sur l'heure, règle de déclenchement, facteur d'accélération.
