@@ -244,3 +244,54 @@ Empreinte SHA-256 de `esp32_wokwi/sketch.ino` (fins de ligne LF, sans BOM) :
 - Vitesse de simulation avec le MQTT : non mesurée.
 - Numéro exact de PubSubClient : voir ci-dessus.
 - Pas de TLS (port 1883, décision D27).
+
+## 14. Étape 4.4.3 : MQTT, réception des commandes et accusés
+
+`esp32_wokwi/sketch.ino` passe de la version 4.4.2 à la version 4.4.3 : même fonctionnement, plus l'**abonnement** au canal B
+et l'exécution des commandes reçues, avec accusé de réception dans le canal A. `executeCommand()` et la logique de la pompe ne
+sont pas modifiées.
+
+### Décisions
+
+| N° | Décision |
+|---|---|
+| D38 | Abonnement à `channels/3599084/subscribe/fields/field1` (un seul abonnement, le champ 1 du canal B), refait à chaque connexion. Si l'abonnement échoue, la connexion est fermée et relancée avec l'espacement de D36. |
+| D39 | Format accepté : `<id>:on <secondes>` ou `<id>:off`, identifiant de 1 à 9 chiffres, casse ignorée. L'identifiant 0 est réservé. Le message (texte brut, non terminé par `\0`) est copié dans un tampon de 32 octets avec contrôle de longueur, les espaces et fins de ligne aux extrémités sont retirés, tout caractère non imprimable fait ignorer le message. Les messages ignorés (sans identifiant valide, identifiant 0, vide, de 32 octets et plus, caractère non imprimable) ne sont **pas acquittés** et sont seulement journalisés. |
+| D40 | Codes d'accusé (`field8`) : **1** exécutée (`on` de 1 à 600, `off`, y compris pompe déjà arrêtée) ; **2** refusée (argument invalide, hors de 1 à 600, ou `status` demandé par MQTT, qui reste réservé au moniteur série) ; **3** inconnue. `field7` contient l'identifiant de la dernière commande. |
+| D41 | Un message dont l'identifiant est celui de la dernière commande est un **doublon** : ignoré, sans changer l'accusé. L'accusé est publié avec la **prochaine** mesure (au plus 20 s de latence) ; si deux commandes arrivent entre deux publications, **seul l'accusé de la dernière est publié**. Flask doit donc attendre l'accusé de la commande en cours avant d'en envoyer une autre. |
+| D42 | `setKeepAlive(60)` : délai de maintien de la connexion MQTT porté à 60 s. Hypothèse (non prouvée) : quand la simulation est lente, le serveur mesure les silences en temps réel alors que l'ESP32 compte en temps simulé, et coupe la connexion. |
+
+### Vérifications
+
+**Dans Wokwi, observé dans le journal série et dans ThingSpeak (essais de l'étudiante) :**
+
+- Abonnement : `MQTT abonne aux commandes (canal B, champ 1)` après la connexion.
+- Écritures dans le canal B par HTTP (clé d'écriture saisie dans un champ masqué, jamais affichée), reçues par l'ESP32 et exécutées : `2:on 5` (pompe 5 s, accusé 1), puis un doublon `2:on 5` ignoré.
+- Cas refusés ou inconnus : `3:status` (accusé 2), `4:on 601` (accusé 2), `5:foo` (accusé 3), `6:off` pompe arrêtée (accusé 1), `7:on 30` (pompe 30 s exactes), `9:on 60` puis `10:off` (arrêt par commande).
+- Essai de 3 minutes (chargeur branché) : 6 commandes envoyées (`11:on 20`, `12:off`, `13:on 15`, `14:foo`, `15:on 10`, `16:off`), **6 reçues et exécutées**, **6 accusés publiés**, aucune coupure MQTT sur 186 s. Les entrées 64 à 66 du canal A relues en HTTP montrent `field7=15` puis `16` et `field8=1`, conformes au journal.
+- Alertes `ATTENTION : tour de boucle` uniquement lors des connexions : entre 327 et 1307 ms sur l'ensemble des essais, 909 ms dans l'essai de 3 minutes.
+- Délai de connexion Wi-Fi observé : de 2 s à 17 s selon les essais.
+
+**Sur un banc logiciel hors Wokwi (bibliothèques, Wi-Fi et MQTT simulés) :** compilation sans avertissement ; environ 30 messages variés (casse, espaces, identifiants de 9 et 10 chiffres, `on 601`, `on 0`, `on abc`, `on -5`, doublon, message vide ou trop long, caractère non imprimable, `status`) avec le code attendu et un relais toujours égal à l'état de la pompe ; abonnement refait après coupure ; échec d'abonnement suivi de reconnexions espacées.
+
+Empreinte SHA-256 de `esp32_wokwi/sketch.ino` (fins de ligne LF, sans BOM) :
+`c4bfcd08c0bfa01b66d36343f5e96a361dd28ad1f29d2fd6fa4db5b8307af357`.
+
+### Observations pendant la mise au point (version sans D42, PC sur batterie, simulation lente)
+
+- Vitesse de simulation rapportée de 12 à 60 % sur batterie, et de 80 à 103 % avec le chargeur branché (observation de l'étudiante, non mesurée par moi). Cause exacte non établie : plusieurs réglages d'alimentation peuvent jouer.
+- Coupures MQTT (`etat -3`) à plusieurs reprises (six sur 166 s dans un essai), puis reconnexion immédiate. L'hypothèse retenue est celle de D42.
+- Une commande (`8:off`) n'a pas été reçue : elle est probablement tombée pendant une coupure, sans preuve. La pompe s'est arrêtée à la fin de sa durée.
+- Une commande (`1:on 5`), écrite pendant une période de coupures, n'a pas été reçue.
+- Un accusé (celui de `5:foo`) a été écrasé par celui de la commande suivante avant publication (D41).
+- Après l'ajout de D42, un essai à environ 40 % de vitesse n'a montré aucune coupure sur la durée observée (41 s dans le journal, 71 s selon l'étudiante).
+
+### Non vérifié ou limites
+
+- Une commande écrite pendant que l'ESP32 est déconnecté est **perdue** ou non : non testé volontairement. Les cas vus ci-dessus sont compatibles avec une perte, sans preuve.
+- Robustesse de D42 : essai court à vitesse lente, essai de 3 minutes à vitesse normale. Pas d'essai long à très basse vitesse.
+- La documentation de ThingSpeak consultée ne précise pas de limite pour le délai de maintien (seulement une coupure après une heure d'inactivité).
+- L'identifiant de la dernière commande n'est pas conservé après redémarrage : `ack_id` repasse à 0.
+- Les accusés `2` et `3` ne sont pas tous visibles dans ThingSpeak (seulement dans le journal série) : la relecture HTTP ne portait que sur les dernières entrées.
+- Écritures du canal B limitées à une toutes les 15 s au minimum (22 s utilisées dans les essais).
+- Vitesse de simulation avec MQTT et commandes : non mesurée par l'assistant, valeurs rapportées seulement.

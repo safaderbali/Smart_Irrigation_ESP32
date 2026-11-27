@@ -1,11 +1,12 @@
-// smart-irrigation-esp32 : sketch.ino, etape 4.4.2
-// Capteurs + LCD + commande de la pompe + Wi-Fi + MQTT (publication seule, canal A ThingSpeak).
+// smart-irrigation-esp32 : sketch.ino, etape 4.4.3
+// Capteurs + LCD + commande de la pompe + Wi-Fi + MQTT : publication (canal A) et commandes (canal B, champ 1).
 // Les identifiants MQTT sont dans secrets.h (hors Git) : voir secrets.h.example.
 // Base : version 3.4 (boucle non bloquante, DS18B20 non bloquant, cache LCD, delay(10)).
 #include <math.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include <DHT.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
@@ -60,10 +61,11 @@ const int WIFI_CHANNEL = 6;                  // evite le balayage des canaux (ga
 const unsigned long WIFI_RETRY_MS = 20000;   // nouvelle demande si le Wi-Fi reste absent
 const unsigned long LOOP_WARN_MS = 250;      // alerte si un tour de boucle dure plus longtemps
 
-// ---- MQTT (etape 4.4.2 : publication seule vers le canal A) ----
+// ---- MQTT (etape 4.4.3 : publication vers le canal A, commandes depuis le canal B) ----
 const char *MQTT_HOST = "mqtt3.thingspeak.com";
 const int MQTT_PORT = 1883;                          // sans TLS (decision D27)
 const long CHANNEL_A_ID = 3599077;                   // canal "Irrigation mesures" (identifiant public)
+const long CHANNEL_B_ID = 3599084;                   // canal "Irrigation commandes" (identifiant public)
 const unsigned long MQTT_PUBLISH_MS = 20000;         // une publication toutes les 20 s (D24)
 const unsigned long MQTT_RETRY_MIN_MS = 10000;       // espacement des tentatives : 10 s, 20 s, 40 s, puis 60 s
 const unsigned long MQTT_RETRY_MAX_MS = 60000;
@@ -102,6 +104,10 @@ unsigned long lastLoopMs = 0;      // pour detecter un tour de boucle trop long
 WiFiClient wifiClient;
 PubSubClient mqtt(wifiClient);
 char mqttTopic[48];
+char mqttCmdTopic[64];
+bool mqttSubscribed = false;
+unsigned long lastCmdId = 0;           // identifiant de la derniere commande recue (0 = aucune depuis le demarrage)
+int lastAckCode = 0;                   // 0 aucune, 1 executee, 2 refusee, 3 inconnue
 bool mqttUp = false;
 unsigned long mqttLastAttemptMs = 0;   // 0 = aucune tentative en cours d'espacement
 unsigned long mqttRetryMs = MQTT_RETRY_MIN_MS;
@@ -255,8 +261,8 @@ void addPart(char *out, size_t n, const char *part) {
   strncat(out, part, n - strlen(out) - 1);
 }
 
-// Message du canal A. Une mesure invalide est OMISE (jamais "nan"). Pas encore de commande
-// recue : ack_id = 0 et ack_code = 0 (aucune commande).
+// Message du canal A. Une mesure invalide est OMISE (jamais "nan"). field7/field8 = accuse de reception
+// de la derniere commande (0 et 0 tant qu'aucune commande n'a ete recue).
 void buildPayload(char *out, size_t n) {
   char p[40];
   out[0] = '\0';
@@ -266,11 +272,91 @@ void buildPayload(char *out, size_t n) {
   snprintf(p, sizeof(p), "field4=%.1f", soilPercent(soilRaw)); addPart(out, n, p);
   snprintf(p, sizeof(p), "field5=%d", ldrRaw);                 addPart(out, n, p);
   snprintf(p, sizeof(p), "field6=%d", pumpOn ? 1 : 0);         addPart(out, n, p);
-  addPart(out, n, "field7=0");
-  addPart(out, n, "field8=0");
+  snprintf(p, sizeof(p), "field7=%lu", lastCmdId);             addPart(out, n, p);
+  snprintf(p, sizeof(p), "field8=%d", lastAckCode);            addPart(out, n, p);
   snprintf(p, sizeof(p), "status=%s_%s_up%lu", dhtOk() ? "dhtOK" : "dhtERR", dsOk() ? "dsOK" : "dsERR",
            millis() / 1000);
   addPart(out, n, p);
+}
+
+// ---- Commandes recues par MQTT ----
+// Message attendu (texte brut) : "<id>:on <secondes>" ou "<id>:off", id = 1 a 9 chiffres (exemple : "17:on 30").
+// Accuse (lastCmdId / lastAckCode, publies dans le canal A) : 1 executee, 2 refusee (argument invalide, hors
+// 1 a 600, ou commande "status" qui reste reservee au moniteur serie), 3 inconnue.
+// Un message sans identifiant valide est ignore (journal seulement) : il ne peut pas etre acquitte.
+// Un message dont l'identifiant est celui de la derniere commande est ignore (doublon).
+void handleMqttMessage(const byte *payload, unsigned int length) {
+  unsigned long nowS = millis() / 1000;
+  char buf[CMD_BUF_SIZE];
+  if (length == 0 || length >= sizeof(buf)) {
+    Serial.printf("[%5lu s] MQTT commande ignoree (longueur %u)\n", nowS, length);
+    return;
+  }
+  memcpy(buf, payload, length);
+  buf[length] = '\0';
+
+  // Retire les espaces et fins de ligne aux deux extremites, refuse les autres caracteres de controle.
+  char *start = buf;
+  while (*start == ' ' || *start == '\t' || *start == '\r' || *start == '\n') start++;
+  size_t len = strlen(start);
+  while (len > 0 && (start[len - 1] == ' ' || start[len - 1] == '\t' || start[len - 1] == '\r' || start[len - 1] == '\n')) start[--len] = '\0';
+  for (size_t i = 0; i < len; i++) {
+    unsigned char ch = (unsigned char)start[i];
+    if (ch < 32 || ch > 126) {
+      Serial.printf("[%5lu s] MQTT commande ignoree (caractere non imprimable)\n", nowS);
+      return;
+    }
+    start[i] = (char)tolower(ch);
+  }
+
+  // Identifiant : 1 a 9 chiffres, puis ':'
+  size_t nd = 0;
+  while (nd < len && isdigit((unsigned char)start[nd])) nd++;
+  if (nd < 1 || nd > 9 || start[nd] != ':') {
+    Serial.printf("[%5lu s] MQTT commande ignoree (pas d'identifiant valide) : %s\n", nowS, start);
+    return;
+  }
+  unsigned long id = strtoul(start, NULL, 10);
+  const char *cmd = start + nd + 1;
+  if (id == 0) {
+    Serial.printf("[%5lu s] MQTT commande ignoree (identifiant 0 reserve) : %s\n", nowS, start);
+    return;
+  }
+  if (id == lastCmdId) {
+    Serial.printf("[%5lu s] MQTT commande %lu ignoree (doublon)\n", nowS, id);
+    return;
+  }
+
+  int code;
+  if (strcmp(cmd, "off") == 0) {
+    code = (executeCommand("off") == CMD_OK) ? 1 : 3;
+  } else if (strncmp(cmd, "on", 2) == 0 && (cmd[2] == '\0' || cmd[2] == ' ')) {
+    // exactement "on <chiffres>" (6 chiffres au plus) ; la plage 1 a 600 est controlee par executeCommand()
+    const char *arg = cmd + 2;
+    size_t na = 0;
+    if (*arg == ' ') { arg++; while (isdigit((unsigned char)arg[na])) na++; }
+    if (na < 1 || na > 6 || arg[na] != '\0') {
+      Serial.println("Commande MQTT refusee : utiliser  on <secondes>");
+      code = 2;
+    } else {
+      CmdResult r = executeCommand(cmd);
+      code = (r == CMD_OK) ? 1 : (r == CMD_BAD_ARG ? 2 : 3);
+    }
+  } else if (strcmp(cmd, "status") == 0) {
+    Serial.println("Commande MQTT refusee : status est reservee au moniteur serie");
+    code = 2;
+  } else {
+    Serial.println("Commande MQTT inconnue (acceptees : on <secondes> | off)");
+    code = 3;
+  }
+  lastCmdId = id;
+  lastAckCode = code;
+  Serial.printf("[%5lu s] MQTT commande %lu : %s -> accuse %d (publie avec la prochaine mesure)\n", nowS, id, cmd, code);
+}
+
+void mqttCallback(char *topic, byte *payload, unsigned int length) {
+  (void)topic;   // un seul abonnement : le champ 1 du canal B
+  handleMqttMessage(payload, length);
 }
 
 void mqttTryConnect(unsigned long now) {
@@ -295,6 +381,7 @@ void mqttUpdate() {
       lastPublishMs = 0;                 // premiere publication des la connexion
       mqttFails = 0;
       mqttRetryMs = MQTT_RETRY_MIN_MS;
+      mqttSubscribed = false;            // a refaire a chaque connexion
     } else {
       Serial.printf("[%5lu s] MQTT deconnecte (etat %d)\n", now / 1000, mqtt.state());
     }
@@ -307,7 +394,17 @@ void mqttUpdate() {
   }
 
   if (mqttUp) {
-    mqtt.loop();                         // maintien de la connexion (PINGREQ)
+    if (!mqttSubscribed) {
+      if (mqtt.subscribe(mqttCmdTopic)) {
+        mqttSubscribed = true;
+        Serial.printf("[%5lu s] MQTT abonne aux commandes (canal B, champ 1)\n", now / 1000);
+      } else {
+        Serial.printf("[%5lu s] MQTT : echec de l'abonnement, connexion fermee\n", now / 1000);
+        mqtt.disconnect();               // le prochain tour signale la deconnexion et relance avec espacement
+        return;
+      }
+    }
+    mqtt.loop();                         // maintien de la connexion (PINGREQ) et reception des commandes
     if (!mqtt.connected()) return;       // perdue : signalee au prochain tour
     if (lastPublishMs == 0 || now - lastPublishMs >= MQTT_PUBLISH_MS) {
       char payload[PAYLOAD_SIZE];
@@ -482,16 +579,19 @@ void setup() {
   lcdLine(2, "Demarrage...");
 
   Serial.println();
-  Serial.println("=== Etape 4.4.2 : capteurs + LCD + pompe + Wi-Fi + MQTT (publication seule) ===");
+  Serial.println("=== Etape 4.4.3 : capteurs + LCD + pompe + Wi-Fi + MQTT (mesures et commandes) ===");
   Serial.printf("DS18B20 detectes : %d (attendu : 1)\n", ds18b20.getDeviceCount());
   Serial.printf("Humidite du sol simulee : potentiometre 0..%d -> %.0f..%.0f %%\n",
                 ADC_MAX, SOIL_PCT_MIN, SOIL_PCT_MAX);
   Serial.printf("Commandes (moniteur serie) : on <secondes> | off | status   (max %lu s)\n", PUMP_MAX_S);
 
   snprintf(mqttTopic, sizeof(mqttTopic), "channels/%ld/publish", CHANNEL_A_ID);
+  snprintf(mqttCmdTopic, sizeof(mqttCmdTopic), "channels/%ld/subscribe/fields/field1", CHANNEL_B_ID);
+  mqtt.setCallback(mqttCallback);
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setBufferSize(512);
   mqtt.setSocketTimeout(3);   // attente de la reponse du serveur : 3 s au plus
+  mqtt.setKeepAlive(60);      // delai de maintien de la connexion : 60 s (tolere mieux une simulation lente)
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   wifiRequest();       // la connexion progresse pendant les attentes ci-dessous
