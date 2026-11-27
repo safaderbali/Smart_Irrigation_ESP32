@@ -185,3 +185,62 @@ Empreinte SHA-256 du fichier (fins de ligne LF, sans BOM) : `04a1dd10e0d49f8f0db
 - Temps réel de blocage du Wi-Fi : mesuré seulement par l'alerte à 250 ms, qui est restée silencieuse.
 - Vitesse de simulation : indicateur bruité, valeurs rapportées et non garanties. À mesurer de nouveau avec le MQTT (4.4.2).
 - Comportement hors du réseau `Wokwi-GUEST` (passerelle publique de Wokwi, trafic sortant uniquement) : non testé.
+
+## 13. Étape 4.4.2 : MQTT, connexion et publication
+
+`esp32_wokwi/sketch.ino` passe de la version 4.4.1 à la version 4.4.2 : même fonctionnement, plus une connexion MQTT à
+ThingSpeak et la **publication** des mesures dans le canal A. L'abonnement et la réception des commandes sont l'objet de
+l'étape 4.4.3 ; `field7` (`ack_id`) et `field8` (`ack_code`) valent donc 0 pour l'instant.
+
+### Décisions
+
+| N° | Décision |
+|---|---|
+| D34 | Les identifiants MQTT (client, utilisateur, mot de passe) sont dans `secrets.h`, **ignoré par Git**. Le modèle `esp32_wokwi/secrets.h.example` ne contient aucune valeur. Le mot de passe n'est jamais affiché dans le moniteur série. Dans Wokwi, `secrets.h` est un fichier du projet : ne pas partager le lien du projet. |
+| D35 | Publication sur `channels/3599077/publish` **dès la connexion**, puis **toutes les 20 s**. Une mesure invalide est omise du message. |
+| D36 | Tentatives de connexion MQTT **espacées** : 10 s, 20 s, 40 s, puis 60 s. Aucune tentative si la pompe doit s'arrêter dans moins de 5 s. Sans Wi-Fi, le compteur repart de zéro. |
+| D37 | Un seul client à la fois avec les mêmes identifiants : un second client de même identifiant déconnecte le premier. Ne pas lancer deux simulations (ni un script MQTT) simultanément. |
+
+### Bibliothèque MQTT
+
+PubSubClient, **non épinglée** : Wokwi a refusé `PubSubClient@2.8.0` et `PubSubClient@2.8`. Le numéro exact installé n'est pas
+affiché. Version installée **supérieure ou égale à 2.8**, déduite du fait que le sketch compile avec `setBufferSize()` et
+`setSocketTimeout()`, ajoutées dans la version 2.8 d'après le `CHANGES.txt` de la bibliothèque. Pour reproduire, n'utiliser
+que le paquet nommé exactement `PubSubClient` dans le gestionnaire de bibliothèques de Wokwi (il en existe des variantes :
+`PubSubClient3`, `PubSubClient_iiot`, etc.). La ligne a été ajoutée à `esp32_wokwi/libraries.txt`.
+
+### Vérifications
+
+**Dans Wokwi, observé dans le journal série (essais de l'étudiante) :** connexion Wi-Fi puis `MQTT connecte` ; publications à
+17 s, 37 s et 57 s (toutes les 20 s) au format du canal A ; `net off` suivi de `MQTT deconnecte`, sans publication pendant la
+coupure ; `net on` suivi de la reconnexion et d'une publication immédiate, puis de la suivante 20 s plus tard ; pompe `on 10`
+arrêtée à 10 s exactes avec le MQTT connecté. Aucun mot de passe affiché.
+
+Durées de blocage de la boucle observées (alerte `ATTENTION`, seuil 250 ms), uniquement pendant une tentative de connexion :
+1536 ms, 1420 ms et 1339 ms. Aucune alerte pendant les publications. Ces valeurs sont inférieures à la marge de 5 s de D36.
+
+**Lecture HTTP du canal A (observé, essai de l'étudiante) :** 3 entrées (`entry_id` 1 à 3, heures serveur 11:29:40, 11:30:03 et
+11:30:23 UTC) avec `field1` 18.20, `field2` 52.0, `field3` 33.88, `field4` 14.0, `field5` 1001, `field6` à `field8` 0 et le
+`status` `dhtOK_dsOK_up17`, `up37`, `up57`. Les messages publiés ont donc bien été reçus et stockés par ThingSpeak. L'écart de
+23 s entre les deux premières entrées pour 20 s de temps simulé est compatible avec une simulation un peu plus lente que le
+temps réel, sans que cela soit confirmé.
+
+**Sur un banc logiciel hors Wokwi (bibliothèques, Wi-Fi et MQTT simulés) :** compilation sans avertissement ; format du message ;
+champs omis quand le DHT22 ou le DS18B20 est invalide (`dhtERR`, `dsERR`) ; espacement des tentatives (10, 20, 40, 60 s) quand
+le serveur est injoignable ; échec d'authentification (état 5) puis connexion après correction ; arrêt de la pompe exact avec un
+blocage simulé de 3 s lors des tentatives.
+
+Empreinte SHA-256 de `esp32_wokwi/sketch.ino` (fins de ligne LF, sans BOM) :
+`b789cfce3797a4a27d61dbf6cc24f0fb3c34cbba04cb3d736290c4c7fa5596e7`.
+
+### Non vérifié ou limites
+
+- `field6` à 1 pendant l'arrosage n'a pas été observé dans Wokwi (l'arrosage de 10 s s'est terminé avant la publication
+  suivante) ; il n'a été vérifié que sur le banc logiciel.
+- La publication de reconnexion (après `net on`) n'a pas été relue dans ThingSpeak.
+- Serveur MQTT injoignable avec Wi-Fi actif, ou identifiants refusés : vus **seulement sur le banc logiciel**, pas dans Wokwi.
+- Une tentative de connexion peut bloquer la boucle : 1,3 à 1,5 s observés ; une durée supérieure à 5 s retarderait l'arrêt de la
+  pompe d'autant (non observé, non mesurable sur le banc logiciel).
+- Vitesse de simulation avec le MQTT : non mesurée.
+- Numéro exact de PubSubClient : voir ci-dessus.
+- Pas de TLS (port 1883, décision D27).

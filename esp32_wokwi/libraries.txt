@@ -8,3 +8,4 @@ OneWire
 Adafruit Unified Sensor
 DallasTemperature
 LiquidCrystal I2C
+PubSubClient

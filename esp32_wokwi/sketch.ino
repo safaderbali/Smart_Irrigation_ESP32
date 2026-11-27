@@ -1,5 +1,6 @@
-// smart-irrigation-esp32 : sketch.ino, etape 4.4.1
-// Capteurs + LCD + commande de la pompe + Wi-Fi seul (pas encore de MQTT).
+// smart-irrigation-esp32 : sketch.ino, etape 4.4.2
+// Capteurs + LCD + commande de la pompe + Wi-Fi + MQTT (publication seule, canal A ThingSpeak).
+// Les identifiants MQTT sont dans secrets.h (hors Git) : voir secrets.h.example.
 // Base : version 3.4 (boucle non bloquante, DS18B20 non bloquant, cache LCD, delay(10)).
 #include <math.h>
 #include <ctype.h>
@@ -11,6 +12,8 @@
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
 #include <WiFi.h>
+#include <PubSubClient.h>
+#include "secrets.h"   // MQTT_CLIENT_ID, MQTT_USER, MQTT_PASSWORD (jamais dans Git)
 
 // ---- Broches (tableau de cablage de la phase 3) ----
 const int PIN_DHT = 4;        // DHT22 : temperature et humidite de l'air
@@ -57,6 +60,16 @@ const int WIFI_CHANNEL = 6;                  // evite le balayage des canaux (ga
 const unsigned long WIFI_RETRY_MS = 20000;   // nouvelle demande si le Wi-Fi reste absent
 const unsigned long LOOP_WARN_MS = 250;      // alerte si un tour de boucle dure plus longtemps
 
+// ---- MQTT (etape 4.4.2 : publication seule vers le canal A) ----
+const char *MQTT_HOST = "mqtt3.thingspeak.com";
+const int MQTT_PORT = 1883;                          // sans TLS (decision D27)
+const long CHANNEL_A_ID = 3599077;                   // canal "Irrigation mesures" (identifiant public)
+const unsigned long MQTT_PUBLISH_MS = 20000;         // une publication toutes les 20 s (D24)
+const unsigned long MQTT_RETRY_MIN_MS = 10000;       // espacement des tentatives : 10 s, 20 s, 40 s, puis 60 s
+const unsigned long MQTT_RETRY_MAX_MS = 60000;
+const long MQTT_PUMP_GUARD_S = 5;                    // pas de tentative de connexion si la pompe doit s'arreter dans moins de 5 s
+const size_t PAYLOAD_SIZE = 200;
+
 DHT dht(PIN_DHT, DHT22);
 OneWire oneWire(PIN_DS18B20);
 DallasTemperature ds18b20(&oneWire);
@@ -84,6 +97,16 @@ bool netEnabled = true;            // false apres la commande "net off"
 bool wifiUp = false;
 unsigned long wifiRequestMs = 0;   // dernier moment ou une connexion a ete demandee
 unsigned long lastLoopMs = 0;      // pour detecter un tour de boucle trop long
+
+// MQTT
+WiFiClient wifiClient;
+PubSubClient mqtt(wifiClient);
+char mqttTopic[48];
+bool mqttUp = false;
+unsigned long mqttLastAttemptMs = 0;   // 0 = aucune tentative en cours d'espacement
+unsigned long mqttRetryMs = MQTT_RETRY_MIN_MS;
+int mqttFails = 0;
+unsigned long lastPublishMs = 0;       // 0 = publier des la connexion
 
 // Reception serie (sans String)
 const int CMD_BUF_SIZE = 32;
@@ -205,6 +228,7 @@ bool handleNetCommand(const char *text) {
 
   if (k == 2 && strcmp(arg, "off") == 0) {
     netEnabled = false;
+    if (mqtt.connected()) mqtt.disconnect();
     WiFi.setAutoReconnect(false);
     WiFi.disconnect(false);
     Serial.println("Reseau desactive (net off)");
@@ -221,6 +245,84 @@ bool handleNetCommand(const char *text) {
     Serial.println("Utilisation : net on | net off");
   }
   return true;
+}
+
+// ---------------------------------------------------------------- MQTT (publication seule)
+// Ajoute "partie" au message, separee par '&'.
+void addPart(char *out, size_t n, const char *part) {
+  size_t len = strlen(out);
+  if (len > 0 && len + 1 < n) { out[len++] = '&'; out[len] = '\0'; }
+  strncat(out, part, n - strlen(out) - 1);
+}
+
+// Message du canal A. Une mesure invalide est OMISE (jamais "nan"). Pas encore de commande
+// recue : ack_id = 0 et ack_code = 0 (aucune commande).
+void buildPayload(char *out, size_t n) {
+  char p[40];
+  out[0] = '\0';
+  if (!isnan(airT))  { snprintf(p, sizeof(p), "field1=%.2f", airT);  addPart(out, n, p); }
+  if (!isnan(airRH)) { snprintf(p, sizeof(p), "field2=%.1f", airRH); addPart(out, n, p); }
+  if (dsOk())        { snprintf(p, sizeof(p), "field3=%.2f", soilT); addPart(out, n, p); }
+  snprintf(p, sizeof(p), "field4=%.1f", soilPercent(soilRaw)); addPart(out, n, p);
+  snprintf(p, sizeof(p), "field5=%d", ldrRaw);                 addPart(out, n, p);
+  snprintf(p, sizeof(p), "field6=%d", pumpOn ? 1 : 0);         addPart(out, n, p);
+  addPart(out, n, "field7=0");
+  addPart(out, n, "field8=0");
+  snprintf(p, sizeof(p), "status=%s_%s_up%lu", dhtOk() ? "dhtOK" : "dhtERR", dsOk() ? "dsOK" : "dsERR",
+           millis() / 1000);
+  addPart(out, n, p);
+}
+
+void mqttTryConnect(unsigned long now) {
+  mqttLastAttemptMs = now;
+  Serial.printf("[%5lu s] MQTT : tentative de connexion\n", now / 1000);
+  if (!mqtt.connect(MQTT_CLIENT_ID, MQTT_USER, MQTT_PASSWORD)) {
+    mqttFails++;
+    Serial.printf("[%5lu s] MQTT : echec (etat %d), nouvelle tentative dans %lu s\n", millis() / 1000,
+                  mqtt.state(), mqttRetryMs / 1000);
+    mqttRetryMs = (mqttRetryMs * 2 > MQTT_RETRY_MAX_MS) ? MQTT_RETRY_MAX_MS : mqttRetryMs * 2;
+  }
+}
+
+void mqttUpdate() {
+  unsigned long now = millis();
+
+  bool up = wifiUp && mqtt.connected();
+  if (up != mqttUp) {
+    mqttUp = up;
+    if (up) {
+      Serial.printf("[%5lu s] MQTT connecte\n", now / 1000);
+      lastPublishMs = 0;                 // premiere publication des la connexion
+      mqttFails = 0;
+      mqttRetryMs = MQTT_RETRY_MIN_MS;
+    } else {
+      Serial.printf("[%5lu s] MQTT deconnecte (etat %d)\n", now / 1000, mqtt.state());
+    }
+  }
+
+  if (!wifiUp) {                         // sans Wi-Fi : on repart de zero quand il revient
+    mqttLastAttemptMs = 0;
+    mqttRetryMs = MQTT_RETRY_MIN_MS;
+    return;
+  }
+
+  if (mqttUp) {
+    mqtt.loop();                         // maintien de la connexion (PINGREQ)
+    if (!mqtt.connected()) return;       // perdue : signalee au prochain tour
+    if (lastPublishMs == 0 || now - lastPublishMs >= MQTT_PUBLISH_MS) {
+      char payload[PAYLOAD_SIZE];
+      buildPayload(payload, sizeof(payload));
+      lastPublishMs = now;
+      if (mqtt.publish(mqttTopic, payload)) Serial.printf("[%5lu s] MQTT publie : %s\n", now / 1000, payload);
+      else Serial.printf("[%5lu s] MQTT : echec de publication\n", now / 1000);
+    }
+    return;
+  }
+
+  // Pas connecte : tentative espacee. Jamais si la pompe doit s'arreter dans moins de 5 s,
+  // car une tentative peut bloquer la boucle quelques secondes.
+  if (pumpOn && pumpRemainingS() <= MQTT_PUMP_GUARD_S) return;
+  if (mqttLastAttemptMs == 0 || now - mqttLastAttemptMs >= mqttRetryMs) mqttTryConnect(now);
 }
 
 // Suit l'etat du Wi-Fi, journalise les changements, relance la connexion si elle reste absente.
@@ -240,6 +342,8 @@ void netUpdate() {
     Serial.printf("[%5lu s] Wi-Fi absent : nouvelle demande de connexion\n", now / 1000);
     wifiRequest();
   }
+
+  mqttUpdate();
 }
 
 void readSerial() {
@@ -378,12 +482,16 @@ void setup() {
   lcdLine(2, "Demarrage...");
 
   Serial.println();
-  Serial.println("=== Etape 4.4.1 : capteurs + LCD + pompe + Wi-Fi seul (sans MQTT) ===");
+  Serial.println("=== Etape 4.4.2 : capteurs + LCD + pompe + Wi-Fi + MQTT (publication seule) ===");
   Serial.printf("DS18B20 detectes : %d (attendu : 1)\n", ds18b20.getDeviceCount());
   Serial.printf("Humidite du sol simulee : potentiometre 0..%d -> %.0f..%.0f %%\n",
                 ADC_MAX, SOIL_PCT_MIN, SOIL_PCT_MAX);
   Serial.printf("Commandes (moniteur serie) : on <secondes> | off | status   (max %lu s)\n", PUMP_MAX_S);
 
+  snprintf(mqttTopic, sizeof(mqttTopic), "channels/%ld/publish", CHANNEL_A_ID);
+  mqtt.setServer(MQTT_HOST, MQTT_PORT);
+  mqtt.setBufferSize(512);
+  mqtt.setSocketTimeout(3);   // attente de la reponse du serveur : 3 s au plus
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   wifiRequest();       // la connexion progresse pendant les attentes ci-dessous
