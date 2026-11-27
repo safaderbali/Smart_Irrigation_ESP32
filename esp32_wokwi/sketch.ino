@@ -1,6 +1,6 @@
-// smart-irrigation-esp32 : sketch.ino, etape 3.4
-// Capteurs + LCD + commande de la pompe (sans Wi-Fi).
-// Version "performances" : boucle non bloquante, DS18B20 non bloquant, cache LCD, delay(10).
+// smart-irrigation-esp32 : sketch.ino, etape 4.4.1
+// Capteurs + LCD + commande de la pompe + Wi-Fi seul (pas encore de MQTT).
+// Base : version 3.4 (boucle non bloquante, DS18B20 non bloquant, cache LCD, delay(10)).
 #include <math.h>
 #include <ctype.h>
 #include <stdio.h>
@@ -10,6 +10,7 @@
 #include <DallasTemperature.h>
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
+#include <WiFi.h>
 
 // ---- Broches (tableau de cablage de la phase 3) ----
 const int PIN_DHT = 4;        // DHT22 : temperature et humidite de l'air
@@ -49,6 +50,13 @@ const unsigned long DS_CONVERSION_MS = 750;   // conversion 12 bits du DS18B20
 const unsigned long DS_RETRY_MS = 5000;       // nouvelle recherche du DS18B20 s'il est absent
 const int LCD_COLS = 20, LCD_ROWS = 4;
 
+// ---- Reseau (etape 4.4.1 : Wi-Fi seul) ----
+const char *WIFI_SSID = "Wokwi-GUEST";       // reseau ouvert de Wokwi, sans mot de passe
+const char *WIFI_PASS = "";
+const int WIFI_CHANNEL = 6;                  // evite le balayage des canaux (gain d'environ 4 s)
+const unsigned long WIFI_RETRY_MS = 20000;   // nouvelle demande si le Wi-Fi reste absent
+const unsigned long LOOP_WARN_MS = 250;      // alerte si un tour de boucle dure plus longtemps
+
 DHT dht(PIN_DHT, DHT22);
 OneWire oneWire(PIN_DS18B20);
 DallasTemperature ds18b20(&oneWire);
@@ -70,6 +78,12 @@ bool pumpOn = false;
 unsigned long pumpEndMs = 0;
 
 unsigned long lastSensorMs = 0, lastLcdMs = 0;
+
+// Reseau
+bool netEnabled = true;            // false apres la commande "net off"
+bool wifiUp = false;
+unsigned long wifiRequestMs = 0;   // dernier moment ou une connexion a ete demandee
+unsigned long lastLoopMs = 0;      // pour detecter un tour de boucle trop long
 
 // Reception serie (sans String)
 const int CMD_BUF_SIZE = 32;
@@ -170,6 +184,64 @@ CmdResult executeCommand(const char *text) {
   return CMD_UNKNOWN;
 }
 
+// ---------------------------------------------------------------- Reseau (Wi-Fi)
+// Demande de connexion : ne bloque pas (le resultat est lu plus tard avec WiFi.status()).
+void wifiRequest() {
+  wifiRequestMs = millis();
+  WiFi.begin(WIFI_SSID, WIFI_PASS, WIFI_CHANNEL);
+}
+
+// Commandes de test "net on" / "net off" (moniteur serie seulement). Retourne true si la ligne
+// commence par "net" (elle est alors traitee ici et n'est pas passee a executeCommand()).
+bool handleNetCommand(const char *text) {
+  char line[CMD_BUF_SIZE];
+  strncpy(line, text, sizeof(line) - 1);
+  line[sizeof(line) - 1] = '\0';
+  for (char *p = line; *p; ++p) *p = tolower((unsigned char)*p);
+
+  char word[16] = "", arg[16] = "";
+  int k = sscanf(line, "%15s %15s", word, arg);
+  if (k < 1 || strcmp(word, "net") != 0) return false;
+
+  if (k == 2 && strcmp(arg, "off") == 0) {
+    netEnabled = false;
+    WiFi.setAutoReconnect(false);
+    WiFi.disconnect(false);
+    Serial.println("Reseau desactive (net off)");
+  } else if (k == 2 && strcmp(arg, "on") == 0) {
+    if (netEnabled) {
+      Serial.println("Reseau deja actif (net on ignore)");
+    } else {
+      netEnabled = true;
+      WiFi.setAutoReconnect(true);
+      wifiRequest();
+      Serial.println("Reseau active (net on) : connexion demandee");
+    }
+  } else {
+    Serial.println("Utilisation : net on | net off");
+  }
+  return true;
+}
+
+// Suit l'etat du Wi-Fi, journalise les changements, relance la connexion si elle reste absente.
+void netUpdate() {
+  unsigned long now = millis();
+  bool up = netEnabled && (WiFi.status() == WL_CONNECTED);
+  if (up != wifiUp) {
+    wifiUp = up;
+    if (up) {
+      Serial.printf("[%5lu s] Wi-Fi connecte (IP %s, %lu s apres la demande)\n", now / 1000,
+                    WiFi.localIP().toString().c_str(), (now - wifiRequestMs) / 1000);
+    } else {
+      Serial.printf("[%5lu s] Wi-Fi deconnecte\n", now / 1000);
+    }
+  }
+  if (netEnabled && !wifiUp && now - wifiRequestMs >= WIFI_RETRY_MS) {
+    Serial.printf("[%5lu s] Wi-Fi absent : nouvelle demande de connexion\n", now / 1000);
+    wifiRequest();
+  }
+}
+
 void readSerial() {
   while (Serial.available()) {
     char c = (char)Serial.read();
@@ -179,7 +251,7 @@ void readSerial() {
         Serial.println("Commande trop longue : ignoree");
       } else {
         cmdBuf[cmdLen] = '\0';
-        executeCommand(cmdBuf);
+        if (!handleNetCommand(cmdBuf)) executeCommand(cmdBuf);
       }
       cmdLen = 0;
       cmdOverflow = false;
@@ -274,13 +346,13 @@ void updateLcd() {
   else snprintf(line, sizeof(line), "Sol %4.1fC Hum %4.1f%%", soilT, soilPercent(soilRaw));
   lcdLine(1, line);
 
-  if (isnan(lux)) snprintf(line, sizeof(line), "Lum n/a      %s", isNight ? "NUIT" : "JOUR");
-  else snprintf(line, sizeof(line), "Lum %5.0f lux %s", lux, isNight ? "NUIT" : "JOUR");
+  // Ligne 3 : etat de la pompe
+  if (pumpOn) snprintf(line, sizeof(line), "Pompe ON  reste %lds", pumpRemainingS());
+  else snprintf(line, sizeof(line), "Pompe OFF");
   lcdLine(2, line);
 
-  // Ligne 4 : message d'etat ou d'action
-  if (pumpOn) snprintf(line, sizeof(line), "POMPE ON  reste %lds", pumpRemainingS());
-  else snprintf(line, sizeof(line), "Pompe OFF | %s", (dhtOk() && dsOk()) ? "Capt. OK" : "ERR capt");
+  // Ligne 4 : etat des capteurs (aucune information reseau ni luminosite sur l'ecran)
+  snprintf(line, sizeof(line), "Capteurs : %s", (dhtOk() && dsOk()) ? "OK" : "ERREUR");
   lcdLine(3, line);
 }
 
@@ -306,11 +378,16 @@ void setup() {
   lcdLine(2, "Demarrage...");
 
   Serial.println();
-  Serial.println("=== Etape 3.4 : capteurs + LCD + commande de la pompe (sans Wi-Fi) ===");
+  Serial.println("=== Etape 4.4.1 : capteurs + LCD + pompe + Wi-Fi seul (sans MQTT) ===");
   Serial.printf("DS18B20 detectes : %d (attendu : 1)\n", ds18b20.getDeviceCount());
   Serial.printf("Humidite du sol simulee : potentiometre 0..%d -> %.0f..%.0f %%\n",
                 ADC_MAX, SOIL_PCT_MIN, SOIL_PCT_MAX);
   Serial.printf("Commandes (moniteur serie) : on <secondes> | off | status   (max %lu s)\n", PUMP_MAX_S);
+
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  wifiRequest();       // la connexion progresse pendant les attentes ci-dessous
+  Serial.printf("Wi-Fi : connexion a %s demandee. Commandes de test : net on | net off\n", WIFI_SSID);
 
   detectDs();          // lance la premiere conversion si le capteur est present
   delay(1500);         // laisse le temps a la premiere conversion (750 ms)
@@ -321,6 +398,12 @@ void setup() {
 }
 
 void loop() {
+  unsigned long t = millis();
+  if (lastLoopMs != 0 && t - lastLoopMs > LOOP_WARN_MS) {
+    Serial.printf("[%5lu s] ATTENTION : tour de boucle de %lu ms\n", t / 1000, t - lastLoopMs);
+  }
+  lastLoopMs = t;
+
   delay(10);   // laisse du temps a l'emulation Wokwi (vitesse de simulation) ; latence negligeable
 
   readSerial();
@@ -338,4 +421,6 @@ void loop() {
     lastLcdMs = now;
     updateLcd();
   }
+
+  netUpdate();   // en dernier : l'arret de la pompe est verifie avant toute operation reseau
 }

@@ -142,3 +142,46 @@ Les entrées de test ont été effacées des deux canaux après les essais.
 - [ ] Mettre à jour la décision D16 dans `docs/PHASE3_documentation.md` (remplacée par D22).
 - [ ] Étudier TLS (port 8883) si la vitesse de simulation le permet.
 - [ ] Phase 5 : Flask, moyennes sur l'heure, règle de déclenchement, facteur d'accélération.
+
+## 12. Étape 4.4.1 : Wi-Fi seul (sketch)
+
+`esp32_wokwi/sketch.ino` passe de la version 3.4 à la version 4.4.1 : même fonctionnement, plus une connexion Wi-Fi
+**sans MQTT**. Le circuit (`diagram.json`) et les bibliothèques (`libraries.txt`) ne changent pas. La bibliothèque `WiFi.h`
+est fournie avec le noyau ESP32 d'Arduino.
+
+### Décisions
+
+| N° | Décision |
+|---|---|
+| D29 | **Option A** : le réseau est traité dans la boucle principale. L'arrêt automatique de la pompe est vérifié **avant** toute opération réseau (`netUpdate()` est appelé en dernier dans `loop()`). |
+| D30 | Commandes série de test `net off` et `net on` (insensibles à la casse). Elles sont traitées avant `executeCommand()`, qui ne les voit jamais. `net on` est ignoré si le réseau est déjà actif. |
+| D31 | **L'écran LCD ne montre que les quatre mesures (air et sol) et l'état de la pompe.** Ni la luminosité, ni JOUR/NUIT, ni l'état Wi-Fi ou MQTT. Les informations réseau et techniques restent dans le moniteur série. Cette décision remplace l'idée initiale d'un indicateur `W+ M+`. |
+| D32 | La commande `status` reste réservée au moniteur série et sera refusée via MQTT (à réaliser en 4.4.3). |
+| D33 | Bibliothèque MQTT retenue pour 4.4.2 : PubSubClient. Sa version sera notée dans cette documentation au moment de l'installation. |
+
+### Modifications par rapport à la 3.4
+
+- Connexion à `Wokwi-GUEST` (réseau ouvert, canal 6 pour éviter le balayage). La demande ne bloque pas la boucle.
+- Nouvelle demande de connexion toutes les 20 s si le Wi-Fi reste absent. Journal série : connexion, déconnexion, relance.
+- Alerte série `ATTENTION : tour de boucle de N ms` si un tour dépasse 250 ms.
+- LCD : ligne 3 = état de la pompe (`Pompe OFF` ou `Pompe ON  reste Ns`), ligne 4 = `Capteurs : OK` ou `Capteurs : ERREUR`. Les lignes 1 et 2 (air, sol) sont inchangées. La luminosité et JOUR/NUIT restent calculés et affichés dans le moniteur série.
+- Inchangés : lecture des capteurs, pompe, `executeCommand()`.
+
+### Vérifications
+
+**Dans Wokwi, observé dans le journal série (essais de l'étudiante) :** connexion Wi-Fi (IP 10.10.0.2) ; `net off` puis `net on` ; `net on` ignoré quand le réseau est déjà actif (le Wi-Fi ne se coupe plus) ; pompe `on 5` arrêtée à 5 s avec le réseau coupé et avec le réseau actif ; aucune alerte `ATTENTION : tour de boucle`.
+
+Délai de connexion observé : 11 s à la première demande lors d'un essai, 2 s lors d'un autre, environ 1 s pour les reconnexions.
+
+**Dans Wokwi, rapporté par l'étudiante (non journalisé) :** affichage de la LCD conforme à la disposition ci-dessus. Vitesse de simulation le plus souvent entre 93 et 103 %, avec des creux ponctuels à environ 76 % qui remontent vite.
+
+**Sur un banc logiciel hors Wokwi (bibliothèques et Wi-Fi simulés) :** compilation sans avertissement ; sorties série, relais et pompe identiques à la 3.4 sur deux scénarios de commandes ; écrans de 20 caractères au maximum, sans luminosité ni état réseau ; capteur DS18B20 absent (`Sol ERR`, `Capteurs : ERREUR`), puis rebranché ; `net on` répété ignoré.
+
+Empreinte SHA-256 du fichier (fins de ligne LF, sans BOM) : `04a1dd10e0d49f8f0db55fccc3202718086fd9db1d32b1ac9b96c7af4295c1ab`.
+
+### Non vérifié ou limites
+
+- DS18B20 absent avec la nouvelle disposition de la LCD : **non testé dans Wokwi** (banc logiciel seulement).
+- Temps réel de blocage du Wi-Fi : mesuré seulement par l'alerte à 250 ms, qui est restée silencieuse.
+- Vitesse de simulation : indicateur bruité, valeurs rapportées et non garanties. À mesurer de nouveau avec le MQTT (4.4.2).
+- Comportement hors du réseau `Wokwi-GUEST` (passerelle publique de Wokwi, trafic sortant uniquement) : non testé.
