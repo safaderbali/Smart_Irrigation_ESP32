@@ -135,11 +135,11 @@ Les entrées de test ont été effacées des deux canaux après les essais.
 
 ## 11. Points ouverts
 
-- [ ] Lire la licence ThingSpeak du compte et expliquer la différence MQTT / HTTP.
+- [x] Lire les conditions de la licence gratuite ThingSpeak et expliquer la différence MQTT / HTTP (section 16 : aucune différence documentée). Licence du compte de l'utilisatrice non vérifiée.
 - [x] Tester la perte d'une commande écrite pendant que l'ESP32 est déconnecté (section 15 : perdue lors d'un essai).
 - [x] Sketch Wi-Fi et MQTT dans Wokwi (étapes 4.4.1 à 4.4.4). Vitesse de simulation : valeurs rapportées seulement (section 15).
 - [ ] Fichiers modèles : `secrets.h.example` fait, `.env.example` à faire.
-- [ ] Mettre à jour la décision D16 dans `docs/PHASE3_documentation.md` (remplacée par D22).
+- [x] Mettre à jour la décision D16 dans `docs/PHASE3_documentation.md` (remplacée par D22, commit `431c690`).
 - [ ] Étudier TLS (port 8883) si la vitesse de simulation le permet.
 - [ ] Phase 5 : Flask, moyennes sur l'heure, règle de déclenchement, facteur d'accélération.
 
@@ -337,3 +337,22 @@ simulation rapportée par l'étudiante : de 83 à 103 %.
 - Vitesse de simulation : valeurs rapportées, non mesurées par l'assistant ; elle dépend de l'alimentation du PC (batterie ou secteur,
   observation de l'étudiante).
 - `.env.example` (modèle des variables de Flask) reste à créer en Phase 5.
+
+## 16. Limites de la licence gratuite ThingSpeak (lues dans la documentation officielle)
+
+Sources : [Licensing FAQ](https://thingspeak.mathworks.com/pages/license_faq) ; réponse « Vinod » (statut non précisé) sur [MATLAB Answers](https://fr.mathworks.com/matlabcentral/answers/504006-message-update-interval-limit-mqtt-subscriptions). Pages consultées le 2026-11-28 ; les conditions peuvent changer.
+
+| Limite | Valeur de la licence gratuite |
+|---|---|
+| Usage | non commercial, une seule licence gratuite par personne |
+| Intervalle entre deux mises à jour | 15 s au minimum, **par canal** |
+| Messages envoyés au service | 3 millions par an au plus |
+| Canaux | 4 au plus (le projet en utilise 2) |
+| Message | 8 champs au plus, 3000 octets au plus |
+| MQTT et HTTP | aucune différence documentée : même limite, quel que soit le protocole |
+
+Conséquences pour le projet :
+- Publication toutes les 20 s dans le canal A : environ 1 576 800 messages par an si la simulation tournait en continu toute l'année, sous le plafond de 3 millions. En pratique, elle ne tourne que pendant les essais.
+- Les écritures dans le canal B ne se font que pour une commande (au moins 20 s d'écart, D43). Si les deux canaux étaient écrits toutes les 20 s en continu, le total dépasserait 3 millions. Ce n'est pas le cas prévu, mais la règle D43 doit rester respectée.
+- Le plafond annuel semble compté pour l'ensemble du service ; le FAQ ne le précise pas canal par canal.
+- Le respect de la licence pour l'usage précis de ce projet (étude simulée) n'est pas vérifié par ce document : c'est à confirmer par l'utilisatrice dans le FAQ (Q1).
