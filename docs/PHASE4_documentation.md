@@ -1,12 +1,12 @@
 # Phase 4 : liaison ThingSpeak (MQTT et HTTP), conception et premiers tests
 
 Projet : système d'irrigation intelligent basé sur l'intelligence artificielle (tomate), **entièrement simulé**.
-Dernière mise à jour : 2026-11-27.
+Dernière mise à jour : 2026-11-28.
 
 ## 1. Statut et portée
 
-- Étapes faites : 4.1 (choix du protocole), 4.2 (conception des canaux), 4.3 (création des canaux et de l'appareil MQTT, tests de la chaîne depuis un PC).
-- **Pas encore faits** : 4.4 (sketch avec Wi-Fi et MQTT dans Wokwi), liaison avec Flask et le modèle (Phase 5), tableau de bord (Phase 6).
+- Étapes faites : 4.1 (choix du protocole), 4.2 (conception des canaux), 4.3 (création des canaux et de l'appareil MQTT, tests de la chaîne depuis un PC), 4.4.1 à 4.4.4 (sketch Wi-Fi puis MQTT dans Wokwi : publication, commandes, accusés, essais de robustesse).
+- **Pas encore faits** : liaison avec Flask et le modèle (Phase 5), tableau de bord (Phase 6).
 - ThingSpeak est un vrai service en ligne ; les données envoyées sont **fictives** (simulation).
 - Aucun secret (clé d'API, identifiant ou mot de passe MQTT) dans ce document ni dans le dépôt.
 
@@ -136,9 +136,9 @@ Les entrées de test ont été effacées des deux canaux après les essais.
 ## 11. Points ouverts
 
 - [ ] Lire la licence ThingSpeak du compte et expliquer la différence MQTT / HTTP.
-- [ ] Tester la perte d'une commande écrite pendant que l'ESP32 est déconnecté.
-- [ ] Sketch Wi-Fi et MQTT dans Wokwi (étape 4.4), puis mesure de la vitesse de simulation.
-- [ ] Fichiers modèles `secrets.h.example` et `.env.example`.
+- [x] Tester la perte d'une commande écrite pendant que l'ESP32 est déconnecté (section 15 : perdue lors d'un essai).
+- [x] Sketch Wi-Fi et MQTT dans Wokwi (étapes 4.4.1 à 4.4.4). Vitesse de simulation : valeurs rapportées seulement (section 15).
+- [ ] Fichiers modèles : `secrets.h.example` fait, `.env.example` à faire.
 - [ ] Mettre à jour la décision D16 dans `docs/PHASE3_documentation.md` (remplacée par D22).
 - [ ] Étudier TLS (port 8883) si la vitesse de simulation le permet.
 - [ ] Phase 5 : Flask, moyennes sur l'heure, règle de déclenchement, facteur d'accélération.
@@ -295,3 +295,45 @@ Empreinte SHA-256 de `esp32_wokwi/sketch.ino` (fins de ligne LF, sans BOM) :
 - Les accusés `2` et `3` ne sont pas tous visibles dans ThingSpeak (seulement dans le journal série) : la relecture HTTP ne portait que sur les dernières entrées.
 - Écritures du canal B limitées à une toutes les 15 s au minimum (22 s utilisées dans les essais).
 - Vitesse de simulation avec MQTT et commandes : non mesurée par l'assistant, valeurs rapportées seulement.
+
+## 15. Étape 4.4.4 : essais de robustesse (sketch inchangé)
+
+Aucune modification du sketch : `esp32_wokwi/sketch.ino` reste la version 4.4.3 (empreinte SHA-256
+`c4bfcd08c0bfa01b66d36343f5e96a361dd28ad1f29d2fd6fa4db5b8307af357`). Essais faits dans Wokwi, avec le chargeur du PC branché.
+
+### Décision
+
+| N° | Décision |
+|---|---|
+| D43 | Règles de reprise à appliquer par Flask (Phase 5) : (1) identifiants de commande **jamais réutilisés** (compteur croissant conservé, y compris après un redémarrage de Flask ou de l'ESP32, 1 à 9 chiffres) ; (2) attendre l'accusé (`field7` égal à l'identifiant) avant d'envoyer la commande suivante ; (3) sans accusé, réécrire **la même commande avec le même identifiant** (un doublon d'une commande déjà exécutée est ignoré) ; (4) au moins 15 s (20 s retenues) entre deux écritures dans le canal B, et traiter la réponse `0` comme un échec ; (5) ne pas utiliser `status` par MQTT ; (6) ne pas compter sur un `off` pour arrêter la pompe : la durée de la commande `on` (600 s au plus) reste le filet de sécurité. |
+
+### Essais
+
+**1. Pompe sans réseau (observé, journal série).** `on 15` à 30 s, `net off` à 34 s : arrêt `POMPE OFF (duree ecoulee)` à 45 s, soit 15 s,
+sans aucune publication entre 34 s et la reconnexion à 62 s. Après `net on` : Wi-Fi en 1 s, MQTT connecté, abonnement refait,
+publication immédiate avec `field6=0`. `net off` simule la perte de réseau depuis le sketch ; ce n'est pas une vraie coupure du Wi-Fi.
+
+**2. Commande écrite pendant la coupure (observé, un seul essai).** `20:on 5` a été écrite dans le canal B à 20:25:52 UTC, `net off`
+étant actif (coupure estimée de 20:25:48 environ à 20:26:50 environ d'après le temps simulé). Après la reconnexion, l'ESP32 n'a
+jamais reçu `20:on 5` (aucune ligne de commande, `field7` resté à 0). La commande `21:on 5`, écrite une fois reconnecté, a été reçue
+et exécutée normalement (accusé `field7=21`, `field8=1`). Une commande écrite pendant une coupure est donc **perdue** dans cet essai,
+ce qui est cohérent avec le QoS 0 de ThingSpeak. Un seul essai, heures estimées : à ne pas généraliser.
+
+**3. Redémarrage (observé).** Après relance de la simulation, `21:on 5` (identifiant déjà exécuté avant le redémarrage) a été **acceptée**
+et la pompe a tourné 5 s : le compteur de l'ESP32 repart de 0 et `ack_id` aussi.
+
+**4. Essai long, environ 5 minutes (302 s simulées ; 10 minutes prévues, non faites).** 15 publications à 6, 26, 46… 286 s, aucune
+coupure MQTT, un seul `ATTENTION` de 565 ms à la connexion. Relecture HTTP du canal A : 15 entrées stockées (première
+`up6`, dernière `up286`), écart de 20 à 21 s entre entrées, de 07:21:23 à 07:26:13 UTC (290 s réelles pour 280 s simulées). Vitesse de
+simulation rapportée par l'étudiante : de 83 à 103 %.
+
+### Non vérifié ou limites
+
+- Essai 2 : un seul essai, heures de la coupure estimées, pas de test d'une écriture juste avant la reconnexion.
+- Essai 4 : 5 minutes seulement, à vitesse normale. Pas d'essai long à très basse vitesse.
+- Démarrage avec un Wi-Fi qui ne se connecte pas : signalé par l'étudiante (relances manuelles), **aucun journal d'échec** collecté ; non diagnostiqué.
+  Délais de première connexion observés : de 2 s à 17 s.
+- Aucun essai sur un ESP32 réel, ni avec une vraie coupure du réseau.
+- Vitesse de simulation : valeurs rapportées, non mesurées par l'assistant ; elle dépend de l'alimentation du PC (batterie ou secteur,
+  observation de l'étudiante).
+- `.env.example` (modèle des variables de Flask) reste à créer en Phase 5.
