@@ -4,8 +4,8 @@ Projet : système d'irrigation intelligent basé sur l'intelligence artificielle
 Dernière mise à jour : 2026-11-28.
 
 ## Statut
-- **Fait** : décisions D44 à D53 (cette section) ; valeurs initiales des capteurs configurées dans `esp32_wokwi/diagram.json` (commit `b67235b`) ; 5.1.2, calcul hors ligne de la fenêtre de mesures avec ses tests (commit `728f515`).
-- **Pas encore fait** : 5.1.3 (client ThingSpeak et lecture réelle du canal A), 5.2 (décision, conversion, prédiction), 5.3 (envoi des commandes), 5.4 (points d'accès Flask, `.env.example`), tableau de bord (Phase 6).
+- **Fait** : décisions D44 à D54 (cette section) ; valeurs initiales des capteurs configurées dans `esp32_wokwi/diagram.json` (commit `b67235b`) ; 5.1.2, calcul hors ligne de la fenêtre de mesures avec ses tests (commit `728f515`) ; 5.1.3, client de lecture ThingSpeak et script de diagnostic, testés hors ligne (commit `c27203d`).
+- **Pas encore fait** : 5.1.3 (essai réel de lecture du canal A : le code est écrit, pas encore exécuté sur le réseau), 5.2 (décision, conversion, prédiction), 5.3 (envoi des commandes), 5.4 (points d'accès Flask, `.env.example`), tableau de bord (Phase 6).
 
 ## Rappels (à ne pas perdre de vue)
 - Tout est simulé : aucune validation expérimentale. Les secondes de pompe sont une convention de simulation, **pas des litres**.
@@ -28,6 +28,7 @@ Dernière mise à jour : 2026-11-28.
 | D51 | Écart maximal de 600 s entre la plus ancienne et la plus récente entrée de la fenêtre, sinon refus (évite de mélanger d'anciennes et de nouvelles mesures après un arrêt de la simulation). |
 | D52 | Tolérance d'horloge : une dernière entrée datée jusqu'à 10 s dans le futur (décalage entre l'horloge de Flask et celle de ThingSpeak) est acceptée ; au-delà, la fenêtre est refusée. |
 | D53 | Fenêtre complète exigée : 15 entrées exploitables (doublons et entrées illisibles exclus), conformément à D44. Les valeurs individuelles manquantes restent permises tant qu'il y a au moins 10 valeurs valides par variable (D48). Conséquence : aucune décision pendant environ 5 min après un démarrage ou une interruption. Le client de lecture devra demander plus de 15 entrées (20 prévues, à confirmer en 5.1.3) pour que les entrées écartées ne réduisent pas la fenêtre. |
+| D54 | Lecture du canal A en HTTP (lecture seule) : 20 entrées demandées ; `results` doit être un entier de 1 à 8000 (limite ThingSpeak) et le délai un nombre fini strictement positif, vérifiés avant toute lecture de la clé et toute requête. Délai d'attente de 10 s (`HTTP_SOCKET_TIMEOUT_S`) qui s'applique à la connexion et à l'attente de données du serveur et **n'est pas une limite de durée totale** : une réponse très lente peut durer plus longtemps ; le cas de la résolution DNS n'a pas été vérifié. Clé dans la variable d'environnement `TS_READ_KEY_A`, jamais affichée ni écrite ; les erreurs de `requests` sont interceptées car elles contiennent l'URL, donc la clé. |
 
 ## Profils d'essai (Wokwi)
 
@@ -50,6 +51,7 @@ Domaine d'entraînement : air 24,5 à 37,48 °C ; humidité de l'air 36,08 à 66
 - **Dans un journal antérieur** : la simulation démarrait avec 18,2 °C (air), 52,0 % (humidité de l'air), 33,88 °C (sol) et 14,0 % (humidité du sol, brut 0). **Deux entrées sur quatre étaient hors domaine** : l'air à 18,2 °C (minimum d'entraînement 24,5 °C) et le sol à 33,88 °C (maximum 27,32 °C). L'humidité du sol à 14,0 % était encore dans le domaine, mais proche de sa limite basse de 13,89 %. L'origine de ces valeurs et de leur changement n'est pas établie.
 - **Non testé** : que les valeurs de `diagram.json` s'appliquent indépendamment des curseurs (arrêt et relance après modification d'un curseur).
 - **Tests hors ligne de 5.1.2** (poste de l'utilisatrice, Python 3.12.10) : 23 tests de `tests/test_window.py` réussis ; 43 tests réussis avec `python -m pytest tests` (dont ceux de `tests/test_predict.py`). Ce sont des tests sur de fausses données : aucune lecture réelle du canal A n'a encore été faite.
+- **Tests hors ligne de 5.1.3** (poste de l'utilisatrice, 2026-11-28) : 115 tests réussis avec `python -m pytest tests`. Fausse session HTTP, fausse clé de test : aucun appel réseau réel n'a été fait. **La lecture réelle du canal A n'a pas encore été faite.**
 
 ## Points ouverts
 - **D46, à fixer en 5.2** : le seuil de 20 % est-il comparé à la dernière mesure (réactif, mais différent de la donnée vue par le modèle) ou à la moyenne de la fenêtre (cohérent avec D44 et D45, mais retardé d'environ 5 min) ?
@@ -59,3 +61,4 @@ Domaine d'entraînement : air 24,5 à 37,48 °C ; humidité de l'air 36,08 à 66
 - Correspondance entre la valeur brute du potentiomètre et l'humidité du sol de 18 % : à confirmer expérimentalement.
 - Domaine d'entraînement : une seule saison, un seul site, 17 jours.
 - `pytest` lancé sans argument à la racine importe `tools/phase4_chain_test.py` (nom en `_test.py`), qui quitte faute de variables `TS_MQTT_*` et fait planter la collecte ; si ces variables étaient définies, l'import pourrait se connecter au MQTT avec l'identifiant de l'appareil et déconnecter le simulateur. Lancer `python -m pytest tests`. Un fichier `pytest.ini` (`testpaths = tests`) est à décider.
+- Essai réel de `tools/phase5_read_window.py` (5.1.3) : à faire avec le simulateur lancé (profil A, au moins 15 publications) et la clé de lecture saisie par `Read-Host -AsSecureString`, jamais collée dans la conversation.
