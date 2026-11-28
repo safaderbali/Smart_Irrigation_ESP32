@@ -48,7 +48,7 @@ Choix de broches : GPIO 34 et 35 sont sur l'ADC1 (l'ADC2 est inutilisable quand 
 
 | N° | Décision | État |
 |---|---|---|
-| D16 | Communication en **HTTP** (architecture du cahier des charges), pas MQTT. Conséquence : l'ESP32 interroge régulièrement pour la commande de retour. | Retenue |
+| D16 | Communication en **HTTP** (architecture du cahier des charges), pas MQTT. Conséquence : l'ESP32 interroge régulièrement pour la commande de retour. | Remplacée par D22 (Phase 4, architecture mixte : MQTT côté ESP32, HTTP côté Flask) |
 | D17 | Ajout d'un écran LCD 20x4 en I2C (demande de l'utilisatrice) pour afficher les mesures et des messages d'état ou d'action. | Validée |
 | D18 | Le LDR est une mesure de **contexte** (envoyée et affichée) ; il n'est pas une entrée du modèle et ne commande rien. | Retenue par défaut, à confirmer |
 | D19 | Humidité du sol simulée : ADC mappé sur 14 à 30 %. | Validée (voir point ouvert sur le domaine) |
