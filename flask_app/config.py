@@ -23,3 +23,15 @@ FIELD_TO_FEATURE = {
     "field3": "soil_temp_pre1h",
     "field4": "soil_hum_pre1h",
 }
+
+# Lecture HTTP du canal A (étape 5.1.3)
+THINGSPEAK_API_URL = "https://api.thingspeak.com"
+FETCH_RESULTS = 20               # D53 : plus que WINDOW_SIZE, pour que les entrées écartées ne réduisent pas la fenêtre
+FETCH_RESULTS_MIN = 1            # bornes du paramètre `results` de ThingSpeak
+FETCH_RESULTS_MAX = 8000         # maximum documenté par ThingSpeak pour `results`
+
+# Paramètre `timeout` de requests, en secondes. ATTENTION : ce n'est PAS une limite de durée totale
+# de la requête. Une valeur unique s'applique à deux attentes distinctes : l'établissement de la
+# connexion, et l'attente de données du serveur (aucun octet reçu pendant ce délai). Une réponse
+# qui arrive très lentement, par petits morceaux, peut donc durer bien plus de 10 s au total.
+HTTP_SOCKET_TIMEOUT_S = 10
