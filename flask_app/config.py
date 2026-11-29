@@ -35,3 +35,10 @@ FETCH_RESULTS_MAX = 8000         # maximum documenté par ThingSpeak pour `resul
 # connexion, et l'attente de données du serveur (aucun octet reçu pendant ce délai). Une réponse
 # qui arrive très lentement, par petits morceaux, peut donc durer bien plus de 10 s au total.
 HTTP_SOCKET_TIMEOUT_S = 10
+
+# Décision d'arrosage (étape 5.2, décisions D45, D47, D48, D55 à D60)
+SOIL_HUM_THRESHOLD = 20.0        # D55 : seuil sur la MOYENNE soil_hum_pre1h de la fenêtre ; arrosage si moyenne < seuil
+COOLDOWN_S = 600                 # D58 : délai minimal entre deux envois de commande, compté depuis l'envoi
+DURATION_MIN_S = 60              # D47 : durée de pompe pour la plus petite quantité apprise
+DURATION_MAX_S = 300             # D47 : durée de pompe pour la plus grande quantité apprise
+MODES = ("auto", "manual")       # D57 : le mode manuel ignore le seuil D55 mais pas D45 ni D58
