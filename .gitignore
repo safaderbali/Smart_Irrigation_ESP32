@@ -23,3 +23,6 @@ dataset/raw/
 !.env.example
 mqtt_credentials*
 *.secret
+
+# Etat local de Flask (delai d'arrosage D59) : ne jamais versionner
+flask_app/state/

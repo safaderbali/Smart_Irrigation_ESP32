@@ -9,7 +9,8 @@ de D60, les règles de docs/PHASE5_documentation.md et s'arrête au premier refu
      lui-même est validé d'abord : les quatre variables, bornes finies avec min < max ;
   3. D55 : mode "auto" seulement, moyenne soil_hum_pre1h strictement inférieure au seuil, sinon
      "no_irrigation" (le mode "manual" ignore le seuil, D57) ;
-  4. D58/D59 : délai depuis le dernier envoi (automatique et manuel) ; un fichier d'état illisible
+  4. D58/D59 : délai depuis la dernière commande enregistrée (heure de confirmation de l'envoi si elle
+     est connue, sinon heure de préparation ; automatique et manuel) ; un fichier d'état illisible
      (state_error) ou une heure enregistrée dans le futur au-delà de la tolérance : refus ;
   5. prédiction Predictor.predict(..., strict=True) ;
   6. D60/D47 : quantité en u.c. dans la plage de la fiche du modèle, sinon refus (pas de troncature),
@@ -139,18 +140,18 @@ def decide(window, predictor, mode, now, last_sent_at=None, state_error=None):
                 f"D55 : humidité moyenne du sol {soil:.2f} % (seuil {config.SOIL_HUM_THRESHOLD:.1f} %) : "
                 "pas d'arrosage",))
 
-    # 4. D58/D59 : délai depuis le dernier envoi.
+    # 4. D58/D59 : délai depuis la dernière commande enregistrée (last_sent_at : heure enregistrée dans l'état).
     if state_error:
         return _refuse(mode, [f"D59 : fichier d'état inutilisable : {state_error}"], inputs=inputs)
     if last_sent_at is not None:
         elapsed = (now - last_sent_at.astimezone(timezone.utc)).total_seconds()
         if elapsed < -config.CLOCK_SKEW_TOLERANCE_S:
-            return _refuse(mode, [f"D59 : dernier envoi daté dans le futur de {-elapsed:.0f} s "
+            return _refuse(mode, [f"D59 : dernière commande enregistrée datée dans le futur de {-elapsed:.0f} s "
                                   f"(tolérance {config.CLOCK_SKEW_TOLERANCE_S} s) : horloge incohérente"],
                            inputs=inputs)
         elapsed = max(0.0, elapsed)
         if elapsed < config.COOLDOWN_S:
-            return _refuse(mode, [f"D58 : dernier envoi il y a {elapsed:.0f} s, délai minimal "
+            return _refuse(mode, [f"D58 : dernière commande enregistrée il y a {elapsed:.0f} s, délai minimal "
                                   f"{config.COOLDOWN_S} s"], inputs=inputs)
 
     # 5. Prédiction, mode strict.
