@@ -9,12 +9,19 @@ CommandFlow.send(seconds) :
      CERTAIN (D62) ; jamais de réessai après un résultat incertain (déduplication ESP32 non vérifiée) ;
   4. succès confirmé : réécrit l'état avec l'heure de confirmation (si cela échoue, la préparation reste) ;
   5. attend l'accusé (champ 7 du canal A = identifiant) jusqu'à T0 + 120 s ;
-  6. statut final : ACQUITTÉE, SANS ACCUSÉ, INCERTAINE SANS ACCUSÉ ou ÉCHEC D'ÉCRITURE CONFIRMÉ.
+  6. statut final : selon le CODE d'accusé du croquis ESP32 (champ 8 : 1 exécutée, 2 refusée, 3 inconnue) :
+     ACQUITTÉE (1), REFUSÉE PAR L'ESP32 (2), COMMANDE INCONNUE DE L'ESP32 (3), ACCUSÉ INATTENDU (autre code
+     ou code absent) ; sans accusé : SANS ACCUSÉ ou INCERTAINE SANS ACCUSÉ ; trois échecs certains : ÉCHEC
+     D'ÉCRITURE CONFIRMÉ. Un accusé de code 2 ou 3 signifie que l'ESP32 n'a PAS démarré la pompe ;
+     même un code 1 ne prouve pas que la pompe a tourné la durée demandée.
+Refus supplémentaire (M2) : si l'accusé du canal A est illisible au moment de choisir l'identifiant, rien n'est
+écrit : sans lui, un identifiant déjà utilisé par l'ESP32 serait pris pour un doublon et ignoré en silence.
 Le délai de 600 s (D58) est conservé dans tous les cas, y compris après un échec confirmé (option A) :
 il est contrôlé par decide() à partir de l'heure enregistrée. Un accusé ne prouve pas que la pompe a tourné
 la durée demandée. Appel bloquant (jusqu'à environ 2 minutes) : à lancer hors de la requête web.
 """
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -29,11 +36,28 @@ ACK_WAIT_S = 120
 ACK_POLL_S = 10
 MAX_PRE_WAIT_S = 25               # attente maximale de l'espacement avant de commencer
 
-ACKED = "ACQUITTÉE"
+ACKED = "ACQUITTÉE"                                  # code d'accusé 1 : exécutée
+REFUSED_BY_ESP = "REFUSÉE PAR L'ESP32"                # code 2 : la pompe n'a pas démarré
+UNKNOWN_BY_ESP = "COMMANDE INCONNUE DE L'ESP32"       # code 3 : la pompe n'a pas démarré
+ACK_UNEXPECTED = "ACCUSÉ INATTENDU"                   # autre code, ou code absent
 PENDING = "EN ATTENTE D'ACCUSÉ"
 NO_ACK = "SANS ACCUSÉ"
 UNCERTAIN_NO_ACK = "INCERTAINE, SANS ACCUSÉ"
 WRITE_FAILED = "ÉCHEC D'ÉCRITURE CONFIRMÉ"
+
+
+ACK_STATUSES = (ACKED, REFUSED_BY_ESP, UNKNOWN_BY_ESP, ACK_UNEXPECTED)
+_ACK_CODE = re.compile(r"[0-9]+(\.0+)?")
+
+
+def status_for_ack(code):
+    """Statut d'une commande acquittée, d'après le code du champ 8 du canal A (texte ou entier)."""
+    n = None
+    if isinstance(code, int) and not isinstance(code, bool):
+        n = code
+    elif isinstance(code, str) and _ACK_CODE.fullmatch(code.strip()):
+        n = int(float(code.strip()))
+    return {1: ACKED, 2: REFUSED_BY_ESP, 3: UNKNOWN_BY_ESP}.get(n, ACK_UNEXPECTED)
 
 
 class SendRefused(Exception):
@@ -74,7 +98,7 @@ class CommandFlow:
         if rec is not None and rec.status in (NO_ACK, UNCERTAIN_NO_ACK):
             a = self._read_ack()
             if a and a[0] == rec.command_id:
-                rec.ack_code, rec.status = a[1], ACKED
+                rec.ack_code, rec.status = a[1], status_for_ack(a[1])
                 rec.notes.append("accusé tardif")
         return rec
 
@@ -99,7 +123,9 @@ class CommandFlow:
         except st.StateError as e:
             raise SendRefused(f"fichier d'état inutilisable : {e}")
         ack = self._read_ack()
-        command_id = max(last.command_id if last else 0, ack[0] if ack else 0) + 1
+        if ack is None:                                        # M2 : identifiant non sûr sans le dernier accusé
+            raise SendRefused("accusé du canal A illisible : identifiant non sûr, rien n'a été écrit")
+        command_id = max(last.command_id if last else 0, ack[0]) + 1
         sw.build_command(command_id, seconds)                  # ValueError si la durée est invalide
         while self.runner.remaining_wait() > 0:                # espacement de D64
             self._sleep(min(self.runner.remaining_wait(), 1.0))
@@ -143,7 +169,7 @@ class CommandFlow:
             return rec
         ack_code = self._wait_ack(command_id, deadline)
         if ack_code is not None:
-            rec.ack_code, rec.status = ack_code[1], ACKED
+            rec.ack_code, rec.status = ack_code[1], status_for_ack(ack_code[1])
         else:
             rec.status = NO_ACK if written else UNCERTAIN_NO_ACK
         return rec

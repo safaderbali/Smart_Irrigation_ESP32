@@ -185,3 +185,11 @@ def test_page_sans_ressource_exterieure_ni_innerhtml():
 def test_statut_donne_le_delai_minimal(tmp_path):
     c, *_ = client_for(tmp_path)
     assert c.get("/api/status").get_json()["cooldown_s"] == 600
+
+
+def test_les_statuts_d_accuse_du_tableau_de_bord_sont_ceux_du_flux():
+    from pathlib import Path
+    from flask_app import command_flow as cf
+    js = (Path(__file__).resolve().parents[1] / "flask_app" / "web" / "dashboard.js").read_text(encoding="utf-8")
+    for s in (cf.REFUSED_BY_ESP, cf.UNKNOWN_BY_ESP, cf.ACK_UNEXPECTED):
+        assert f'"{s}"' in js, s                       # un statut renommé dans le flux doit l'être ici aussi

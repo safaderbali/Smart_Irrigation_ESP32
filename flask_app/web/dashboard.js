@@ -5,6 +5,12 @@ const NAMES = {
   soil_hum_pre1h: ["Humidité du sol", "%"], soil_temp_pre1h: ["Température du sol", "°C"],
   air_temp_pre1h: ["Température de l'air", "°C"], air_rh_pre1h: ["Humidité de l'air", "%"],
 };
+// Statuts d'accusé du flux de commande (mêmes textes que flask_app/command_flow.py).
+const NOT_RUN = {
+  "REFUSÉE PAR L'ESP32": "L'ESP32 a refusé la commande : la pompe n'a PAS démarré.",
+  "COMMANDE INCONNUE DE L'ESP32": "L'ESP32 ne connaît pas cette commande : la pompe n'a PAS démarré.",
+  "ACCUSÉ INATTENDU": "Le code d'accusé reçu est inattendu : rien ne prouve que la pompe a démarré.",
+};
 let status = null;
 let lastEval = null;
 
@@ -68,7 +74,8 @@ function renderStatus(s) {
   if (s.sending) { st.textContent = "Envoi en cours…"; det.textContent = "La commande est écrite sur le canal B puis l'accusé est attendu (jusqu'à environ 2 minutes)."; }
   else if (rec) {
     st.textContent = `Commande n° ${rec.command_id} : ${rec.status}`;
-    det.textContent = `Pompe ${rec.seconds} s. ` + (rec.attempts.length ? `Tentatives : ${rec.attempts.map((a) => a[0]).join(", ")}. ` : "") +
+    st.className = "big" + (NOT_RUN[rec.status] ? " tag-refuse" : "");
+    det.textContent = (NOT_RUN[rec.status] ? NOT_RUN[rec.status] + " " : "") + `Pompe demandée : ${rec.seconds} s. ` + (rec.attempts.length ? `Tentatives : ${rec.attempts.map((a) => a[0]).join(", ")}. ` : "") +
       (rec.ack_code != null ? `Code d'accusé reçu : ${rec.ack_code}. ` : "") + (rec.notes.length ? rec.notes.join(" ; ") : "");
   } else if (send && send.error) { st.textContent = `Commande refusée (${send.state})`; det.textContent = send.error; }
   else { st.textContent = "Aucune commande envoyée depuis le démarrage"; det.textContent = ""; }
