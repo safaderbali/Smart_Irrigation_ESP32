@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Irrigation intelligente — tableau de bord</title>
+<link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body>
+<header>
+  <h1>Irrigation intelligente des tomates</h1>
+  <p class="sub">Système entièrement simulé (capteurs Wokwi → ThingSpeak → modèle Random Forest). Ce n'est pas une validation expérimentale.</p>
+</header>
+<div id="banner-demo" class="banner banner-demo" hidden>MODE DÉMONSTRATION : valeurs FIXES du profil A, ce ne sont pas des mesures.</div>
+<div id="banner-error" class="banner banner-error" role="alert" hidden></div>
+<main>
+  <section class="card" aria-labelledby="t-mesures">
+    <h2 id="t-mesures">Mesures (moyennes de la fenêtre)</h2>
+    <dl id="mesures" class="grid"></dl>
+    <p id="mesures-note" class="note"></p>
+  </section>
+  <section class="card" aria-labelledby="t-decision">
+    <h2 id="t-decision">Décision</h2>
+    <p id="decision-action" class="big">—</p>
+    <p id="decision-detail" class="note"></p>
+    <ul id="decision-reasons"></ul>
+    <div class="row">
+      <label for="mode">Évaluer en mode</label>
+      <select id="mode"><option value="manual">manuel</option><option value="auto">automatique (seuil)</option></select>
+      <label for="source" id="source-label" hidden>Source</label>
+      <select id="source" hidden><option value="live">mesures réelles (canal A)</option><option value="demo">DÉMO FIXE (profil A)</option></select>
+      <button id="btn-eval" type="button">Évaluer maintenant</button>
+    </div>
+  </section>
+  <section class="card" aria-labelledby="t-commande">
+    <h2 id="t-commande">Commande</h2>
+    <p id="send-state" class="big">—</p>
+    <p id="send-detail" class="note"></p>
+    <div class="row">
+      <button id="btn-send" type="button" class="primary">Arroser (manuel)</button>
+      <span id="send-hint" class="note"></span>
+    </div>
+    <pre id="send-log" aria-live="polite"></pre>
+  </section>
+  <section class="card" aria-labelledby="t-etat">
+    <h2 id="t-etat">État du système</h2>
+    <dl id="etat" class="grid"></dl>
+    <p class="note">Une quantité est exprimée en u.c. (unités de compteur), jamais en litres. Un accusé de réception ne prouve pas que la pompe a tourné la durée demandée.</p>
+  </section>
+</main>
+<script src="/static/dashboard.js"></script>
+</body>
+</html>
