@@ -22,6 +22,12 @@ from datetime import datetime, timezone
 from . import config
 
 
+def _is_aware(value):
+    """Un datetime est « avec fuseau » seulement si tzinfo n'est pas None ET utcoffset() n'est pas None
+    (même règle que flask_app/decision.py : un tzinfo dont utcoffset() renvoie None est traité comme sans fuseau)."""
+    return isinstance(value, datetime) and value.tzinfo is not None and value.utcoffset() is not None
+
+
 def _parse_time(value):
     """created_at ThingSpeak ("2026-11-27T20:47:38Z") -> datetime UTC, ou None si illisible."""
     if not isinstance(value, str):
@@ -76,8 +82,8 @@ def compute_window(entries, now):
     counts        : {nom_de_variable: nombre de valeurs valides} (si des entrées sont exploitables)
     n_entries, n_ignored, newest_entry_id, newest_age_s, span_s
     """
-    if not isinstance(now, datetime) or now.tzinfo is None:
-        raise ValueError("now doit être un datetime avec fuseau horaire (UTC).")
+    if not _is_aware(now):
+        raise ValueError("now doit être un datetime avec fuseau horaire (utcoffset non nul : pas None).")
     now = now.astimezone(timezone.utc)
 
     if not isinstance(entries, (list, tuple)):

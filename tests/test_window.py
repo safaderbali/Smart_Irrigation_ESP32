@@ -2,7 +2,7 @@
 import copy
 import json
 import math
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 
 import pytest
@@ -163,6 +163,31 @@ def test_entrees_non_liste():
 def test_now_sans_fuseau_est_une_erreur_de_programmation():
     with pytest.raises(ValueError):
         compute_window(make_entries(), datetime(2026, 11, 28, 12, 0, 0))
+
+
+class _TzSansDecalage(tzinfo):
+    """tzinfo dont utcoffset() renvoie None : Python traite alors le datetime comme sans fuseau."""
+    def utcoffset(self, dt):
+        return None
+
+    def dst(self, dt):
+        return None
+
+    def tzname(self, dt):
+        return None
+
+
+def test_now_avec_tzinfo_sans_decalage_est_une_erreur_de_programmation():
+    now = datetime(2026, 11, 28, 12, 0, 0, tzinfo=_TzSansDecalage())
+    assert now.tzinfo is not None and now.utcoffset() is None      # le piège : tzinfo présent, décalage absent
+    with pytest.raises(ValueError):
+        compute_window(make_entries(), now)
+
+
+def test_now_avec_decalage_non_utc_est_converti():
+    now = datetime(2026, 11, 28, 13, 0, 0, tzinfo=timezone(timedelta(hours=1)))     # même instant que NOW
+    r = compute_window(make_entries(), now)
+    assert r["ok"] and r["newest_age_s"] == pytest.approx(10)
 
 
 def test_les_entrees_ne_sont_pas_modifiees():
