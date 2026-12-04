@@ -114,3 +114,57 @@ Statuts d'une commande : ACQUITTÉE, EN ATTENTE D'ACCUSÉ, SANS ACCUSÉ (écritu
 ### Points ouverts mis à jour
 
 5.4 (points d'accès Flask, boucle automatique, bouton manuel, `.env.example`, mode démonstration) ; phase 6 (tableau de bord) ; correctif `compute_window` (décalage horaire) ; Wi-Fi au démarrage de l'ESP32 ; essai de 10 minutes ; TLS ; licences.
+
+## Addendum 2 du 1er au 4 décembre 2026 : accusés (M1, M2), répétition réelle et mode automatique
+
+Cet addendum complète le précédent. Il ajoute D65 et D66 et consigne les répétitions réelles faites les 1er et 2 décembre. Rien n'y est une validation expérimentale : tout le système est simulé (Wokwi, ThingSpeak réel, modèle Random Forest).
+
+Il complète la liste des statuts de commande de l'addendum précédent (D65 précise ACQUITTÉE selon le code d'accusé), remplace en partie ses rubriques « Non vérifié » (écriture réelle sur le canal B et déduplication par l'ESP32 : voir ci-dessous) et remplace sa rubrique « Points ouverts mis à jour » (voir la dernière section).
+
+### Décisions D65 et D66 (validées par l'étudiante, 1er décembre 2026)
+
+- **D65 : le statut d'une commande acquittée suit le code d'accusé du croquis ESP32 (champ 8 du canal A).** Code 1 : ACQUITTÉE (exécutée). Code 2 : REFUSÉE PAR L'ESP32. Code 3 : COMMANDE INCONNUE DE L'ESP32. Autre code ou code absent : ACCUSÉ INATTENDU. Les codes 2 et 3 signifient que la pompe n'a pas démarré. Même un code 1 ne prouve pas que la pompe a tourné la durée demandée. Le délai D58 de 600 s est inchangé et s'applique dans tous les cas.
+- **D66 : accusé illisible = aucun envoi.** Si le dernier accusé du canal A est illisible au moment de choisir l'identifiant, rien n'est écrit (ni état, ni canal B) : sans lui, un identifiant déjà utilisé par l'ESP32 pourrait être pris pour un doublon et ignoré en silence. `field7 = 0` (ESP32 qui vient de démarrer) reste lisible. L'identifiant reste `max(état, dernier accusé) + 1`.
+- Hypothèse de l'analyse, confirmée par le croquis 4.4.3 fourni par l'étudiante : l'ESP32 ignore un message dont l'identifiant est celui de la dernière commande (`lastCmdId`, en mémoire vive, remis à 0 au redémarrage) ; il publie `field7` (dernier identifiant) et `field8` (code) à chaque publication.
+
+### Résultats observés le 1er décembre (mode manuel, machine de l'étudiante, simulation Wokwi)
+
+- Deux commandes réelles ont été envoyées depuis le tableau de bord, chacune après une confirmation manuelle : n° 1 puis n° 2, 144 s chacune. Le fichier d'état affiche ensuite `last_command_id` 2, 144 s.
+- Écriture sur le canal B : le flux de commande a classé les deux envois « succès » (règle D62 appliquée à la vraie réponse de ThingSpeak). Le corps exact de la réponse n'a pas été consigné.
+- Commande n° 1, moniteur série : `POMPE ON pour 144 s` à 1071 s, `MQTT commande 1 : on 144 -> accuse 1`, accusé publié à 1086 s (`field7=1&field8=1`, 15 s plus tard), `field6=1` pendant la marche, `POMPE OFF (duree ecoulee)` à 1215 s (1071 + 144). L'ESP32 a donc bien reçu par MQTT une écriture faite en HTTP sur le canal B.
+- Tableau de bord : « Commande n° 1 : ACQUITTÉE, code d'accusé reçu : 1 » ; même statut pour la n° 2. Les lignes du moniteur série de la n° 2 n'ont pas été consignées.
+- Délai D58 : deux refus observés, « dernière commande enregistrée il y a 342 s » après la n° 1, puis « il y a 322 s » après la n° 2 ; le second a été obtenu aussi par un clic sur le bouton (réponse `no_send`). L'heure exacte des deux envois n'est pas consignée : l'intervalle entre les commandes n° 1 et n° 2 n'est pas recalculé ici.
+- Redémarrage de l'ESP32 après la commande n° 2 : reconnexion et abonnement à 15 s, `field7=0&field8=0`, aucune ligne `MQTT commande` ni `POMPE ON` pendant environ 60 s après l'abonnement. Dans ce test, ThingSpeak n'a pas rejoué la dernière commande. Le test n'a été fait qu'une fois, sur environ une minute. Le prochain identifiant est 3 (l'état garde 2).
+
+### Résultats observés le 2 décembre (mode automatique)
+
+- Boucle automatique (`IRRIGATION_AUTO=1`) d'abord sans envoi réel : le tableau de bord affiche « Boucle automatique activée » et un dernier cycle `dry_run` (aucune écriture).
+- Boucle automatique avec envoi réel autorisé : la commande n° 5 a été envoyée par la boucle, sans clic. Tableau de bord : « Commande n° 5 : ACQUITTÉE », 144 s, tentatives « success », code d'accusé 1 ; écran LCD simulé « Pompe ON reste 104s ».
+- Le journal Flask ne contient alors que des `GET` (`/api/status` toutes les 3 s environ, `/api/decision` toutes les 15 s environ, requêtes de rafraîchissement de la page). Il n'y a aucun `POST /api/send` : en mode automatique la boucle appelle le service en interne, et l'écriture vers ThingSpeak est faite par le processus enfant, dont les requêtes sortantes n'apparaissent pas dans le journal de Flask.
+- Moniteur série, commande n° 5 : `POMPE ON pour 144 s` et `MQTT commande 5 : on 144 -> accuse 1` à 407 s ; accusés publiés avec `field7=5&field8=1` (par exemple à 416 s, 436 s, 456 s et 536 s), `field6=1` pendant la marche.
+- Arrêt anticipé de la pompe : la ligne `POMPE OFF (commande off)` apparaît à 537 s, soit 130 s après le démarrage et non 144 s. Elle ne porte pas la mention `duree ecoulee` de la commande n° 1. D'après l'étudiante, elle a tapé `off` à ce moment-là (arrêt manuel, non vérifié par ce dépôt ; le moniteur série ne montre pas de ligne `MQTT commande` pour cet arrêt). La durée de 144 s n'a donc pas été menée à son terme pour la n° 5.
+- Étalement de la fenêtre : 558 s observé le 2 décembre (limite D49/D51 : 600 s), puis 401 s plus tard le même jour, contre 294 à 302 s le 1er décembre. Interprétation (hypothèse, non mesurée) : la simulation a ralenti ; avec 14 intervalles de 20 s simulées, 401 s correspondent à environ 70 % de la vitesse réelle.
+- Canal B : seul le champ 1 est écrit (`<id>:on <secondes>`). Les graphiques des champs 2 à 4 sont vides par conception ; ce n'est pas une panne. Alimenter ces champs (quantité en u.c., durée, identifiant) est une amélioration possible, non faite : l'effet d'une écriture sur plusieurs champs sur la réception MQTT de l'ESP32 n'a pas été testé.
+
+### Retours de présentation (rapportés par l'étudiante, 3 décembre 2026)
+
+La présentation orale a eu lieu le 3 décembre. L'enseignante a relevé, d'après l'étudiante : la chaîne d'information est couverte de bout en bout ; pistes d'amélioration : utiliser MQTT seul, démontrer les contraintes temps réel ; corrections de diapositives demandées (configuration MQTT et HTTP, justification de LoRaWAN avec des paramètres numériques, justification du potentiomètre). Ces points ne sont pas vérifiés par ce dépôt.
+
+### Non vérifié
+
+- Rejeu éventuel d'une commande au redémarrage dans d'autres conditions (plusieurs redémarrages, délais plus longs).
+- Boucle automatique sur plusieurs cycles de suite : une seule commande automatique a été vue en réel (n° 5) ; les cycles suivants ne sont attestés que par le refus D58 affiché.
+- Durée de marche complète de la pompe en mode automatique : la n° 5 a été arrêtée à la main à 537 s.
+- Source de démonstration (jamais utilisée pour un envoi réel : tests simulés seulement).
+- Comportement d'un envoi réel avec un état supprimé, avec un accusé illisible, ou après un échec d'écriture réel : tests simulés seulement.
+- Sens complet de `ack_code` au-delà de 1 : repris du croquis, non provoqué en réel.
+- Latence de bout en bout (écriture HTTP sur le canal B jusqu'à la réception MQTT par l'ESP32) : non mesurée.
+- Durée de marche réelle de la pompe : la pompe est simulée, seul son niveau (`field6`) et ses lignes série ont été vus.
+
+### Points ouverts mis à jour (4 décembre 2026)
+
+Remplace la rubrique du même nom de l'addendum précédent.
+
+- Faits : 5.4 (points d'accès Flask, boucle automatique, bouton manuel, `.env.example`, mode démonstration) et le tableau de bord (commits `41f5fe2` puis `490c0ff` pour M1 et M2). Tests : 524 réussis sur la machine de l'étudiante (déclaré par elle après M1 et M2).
+- Restent ouverts, repris de l'addendum précédent sans changement connu : correctif `compute_window` (décalage horaire), Wi-Fi au démarrage de l'ESP32, essai de 10 minutes, TLS, licences, commentaire obsolète sur `COOLDOWN_S` dans `config.py`.
+- Nouveaux : mesure de la latence de bout en bout (contrainte temps réel), utilisation de MQTT seul au lieu de MQTT et HTTP, alimentation éventuelle des champs 2 à 4 du canal B, examen du fichier non suivi `esp32_wokwi/sketch_441_candidate.ino` (non validé, non destiné à être supprimé à ce stade).
