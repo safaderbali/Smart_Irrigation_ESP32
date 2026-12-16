@@ -50,7 +50,7 @@ Ne jamais coller une clé ni une URL ThingSpeak dans un message.
 
 - Tout est simulé ; aucune validation expérimentale.
 - Quantité en u.c., jamais en litres.
-- Un accusé prouve que l'ESP32 a exécuté la commande, pas que la pompe a tourné la durée.
+- Un accusé de code 1 confirme que l'ESP32 a reçu et pris en compte la commande ; il ne garantit pas que la pompe a fonctionné pendant toute la durée demandée.
 - Profil A : les capteurs simulés sont constants, donc la décision l'est aussi (2245,6 u.c., 144 s).
 - Sans autorisation d'envoi réel, tout reste « à blanc » (dry-run).
 

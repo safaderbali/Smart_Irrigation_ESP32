@@ -1,0 +1,10 @@
+# Dependances pour refaire les analyses (notebooks, sensibilite) et lancer les tests.
+# Inclut les dependances d'execution.
+-r requirements.txt
+pytest==9.2.0
+scipy==1.18.1
+matplotlib==3.11.2
+seaborn==0.13.2
+openpyxl==3.1.5
+jupyter==1.1.1
+ipykernel==7.4.0
