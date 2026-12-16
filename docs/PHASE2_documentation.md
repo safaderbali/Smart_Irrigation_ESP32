@@ -15,12 +15,12 @@ Dernière mise à jour : 2026-11-21.
 
 | Étape | Contenu | Fichiers | Commit |
 |---|---|---|---|
-| 2.1 | Validation leave-one-day-out | `ml_model/evaluate.py` | a93d7b7 |
-| 2.2 | Métriques, intervalles, 18 contrôles d'intégrité | `notebooks/06_results.py` | 8ff718b, a166d02 |
+| 2.1 | Validation leave-one-day-out | `ml_model/evaluate.py` | 52e35b1 |
+| 2.2 | Métriques, intervalles, 18 contrôles d'intégrité | `notebooks/06_results.py` | 438eeb7, 48fed56 |
 | 2.3 | Rapport de résultats et décisions D10 à D14 | `docs/PHASE2_results.md` | |
-| 2.4a | Entraînement final, sauvegarde, fiche du modèle, décision D15 | `ml_model/train_final.py`, `ml_model/artifacts/` | fec6c90 |
-| 2.4b | Prédiction avec contrôle du domaine, tests | `ml_model/predict.py`, `tests/test_predict.py` | 2d171d8 |
-| 2.4c | Diagnostic de sensibilité | `ml_model/sensitivity.py`, `ml_model/diagnostics/`, `docs/07_sensibilite.png` | f39a8a5 |
+| 2.4a | Entraînement final, sauvegarde, fiche du modèle, décision D15 | `ml_model/train_final.py`, `ml_model/artifacts/` | 1522117 |
+| 2.4b | Prédiction avec contrôle du domaine, tests | `ml_model/predict.py`, `tests/test_predict.py` | 9538596 |
+| 2.4c | Diagnostic de sensibilité | `ml_model/sensitivity.py`, `ml_model/diagnostics/`, `docs/07_sensibilite.png` | 4709ebc |
 | 2.4d | Cette documentation | `docs/PHASE2_documentation.md` | |
 
 ## 3. Données et protocole d'évaluation (rappel)

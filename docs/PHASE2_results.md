@@ -45,8 +45,8 @@ voir PHASE1_documentation.md, section 4).
     analyses.
   - Si un seul réussit : retenir celui-là.
   - Si aucun ne réussit : présenter les résultats et les options avant toute décision.
-- Traçabilité : `ml_model/evaluate.py` (commit a93d7b7), `notebooks/06_results.py` (commit
-  8ff718b), contrôles d'intégrité de `loo_predictions.csv` (commit a166d02, 18 contrôles
+- Traçabilité : `ml_model/evaluate.py` (commit 52e35b1), `notebooks/06_results.py` (commit
+  438eeb7), contrôles d'intégrité de `loo_predictions.csv` (commit 48fed56, 18 contrôles
   réussis sur les 396 lignes). Versions et hyperparamètres complets :
   `ml_model/results/run_params.json`.
 

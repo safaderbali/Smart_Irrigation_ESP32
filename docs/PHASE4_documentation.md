@@ -139,7 +139,7 @@ Les entrées de test ont été effacées des deux canaux après les essais.
 - [x] Tester la perte d'une commande écrite pendant que l'ESP32 est déconnecté (section 15 : perdue lors d'un essai).
 - [x] Sketch Wi-Fi et MQTT dans Wokwi (étapes 4.4.1 à 4.4.4). Vitesse de simulation : valeurs rapportées seulement (section 15).
 - [ ] Fichiers modèles : `secrets.h.example` fait, `.env.example` à faire.
-- [x] Mettre à jour la décision D16 dans `docs/PHASE3_documentation.md` (remplacée par D22, commit `431c690`).
+- [x] Mettre à jour la décision D16 dans `docs/PHASE3_documentation.md` (remplacée par D22, commit `e775d95`).
 - [ ] Étudier TLS (port 8883) si la vitesse de simulation le permet.
 - [ ] Phase 5 : Flask, moyennes sur l'heure, règle de déclenchement, facteur d'accélération.
 

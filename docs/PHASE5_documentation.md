@@ -4,7 +4,7 @@ Projet : système d'irrigation intelligent basé sur l'intelligence artificielle
 Dernière mise à jour : 2026-11-29.
 
 ## Statut
-- **Fait** : décisions D44 à D61 (cette section) ; valeurs initiales des capteurs configurées dans `esp32_wokwi/diagram.json` (commit `b67235b`) ; 5.1.2, calcul hors ligne de la fenêtre de mesures avec ses tests (commit `728f515`) ; 5.1.3, client de lecture ThingSpeak et script de diagnostic, testés hors ligne (commit `c27203d`), puis essai réel de lecture du canal A réussi sur le profil A (voir « Observé »). **L'étape 5.1 est terminée.** 5.2.1, fonction de décision `flask_app/decision.py` et ses 122 tests hors ligne avec un faux modèle (commit `f036157`). 5.2.2, fichier d'état `flask_app/state.py` (heure de préparation puis de confirmation, D59) et ses 82 tests hors ligne avec dossiers temporaires (commit `5378d61`).
+- **Fait** : décisions D44 à D61 (cette section) ; valeurs initiales des capteurs configurées dans `esp32_wokwi/diagram.json` (commit `72b0dbf`) ; 5.1.2, calcul hors ligne de la fenêtre de mesures avec ses tests (commit `fff175e`) ; 5.1.3, client de lecture ThingSpeak et script de diagnostic, testés hors ligne (commit `573d6e0`), puis essai réel de lecture du canal A réussi sur le profil A (voir « Observé »). **L'étape 5.1 est terminée.** 5.2.1, fonction de décision `flask_app/decision.py` et ses 122 tests hors ligne avec un faux modèle (commit `702a011`). 5.2.2, fichier d'état `flask_app/state.py` (heure de préparation puis de confirmation, D59) et ses 82 tests hors ligne avec dossiers temporaires (commit `5707838`).
 - **En cours** : 5.2 (décision, conversion, prédiction) : décisions D55 à D61 fixées ; 5.2.1 et 5.2.2 faites ; restent 5.2.3 (sondage de la plage de sortie du vrai modèle) et 5.2.4 (essai réel à blanc).
 - **Pas encore fait** : 5.3 (envoi des commandes), 5.4 (points d'accès Flask, `.env.example`), tableau de bord (Phase 6).
 
@@ -66,7 +66,7 @@ Domaine d'entraînement : air 24,5 à 37,48 °C ; humidité de l'air 36,08 à 66
 
 ## Points ouverts
 - **D46** : résolu par D55 (moyenne de la fenêtre). Reste à confirmer en réel le retard de la moyenne après un changement brusque d'humidité (de l'ordre de 7 publications sur 15, estimé et non mesuré).
-- Persistance du délai (D59) : implémentée en 5.2.2 (`flask_app/state.py`, commit `5378d61`) et testée hors ligne ; la séquence préparation, envoi, confirmation reste à écrire et à tester en 5.3. Limites connues : suppression manuelle du fichier d'état, un seul processus Flask.
+- Persistance du délai (D59) : implémentée en 5.2.2 (`flask_app/state.py`, commit `5707838`) et testée hors ligne ; la séquence préparation, envoi, confirmation reste à écrire et à tester en 5.3. Limites connues : suppression manuelle du fichier d'état, un seul processus Flask.
 - Compteur d'identifiants de commande (règles D43) : à faire en 5.3, dans le fichier d'état de D59.
 - 5.3 : définir explicitement et rendre testables la durée maximale d'une requête et le nombre maximal de réessais (bornes du risque résiduel de D59) ; vérifier en réel la forme de la réponse de ThingSpeak à une écriture sur le canal B (hypothèse : numéro d'entrée en texte brut) ; redirections non suivies.
 - Plage de sortie du modèle (D60) : sondage sur le vrai modèle à faire en 5.2.3 (16 coins du domaine et 1 000 points tirés dans le domaine, graine fixe). Vérification logicielle de la plage, pas une validation du modèle.
@@ -165,6 +165,6 @@ La présentation orale a eu lieu le 3 décembre. L'enseignante a relevé, d'apr�
 
 Remplace la rubrique du même nom de l'addendum précédent.
 
-- Faits : 5.4 (points d'accès Flask, boucle automatique, bouton manuel, `.env.example`, mode démonstration) et le tableau de bord (commits `41f5fe2` puis `490c0ff` pour M1 et M2). Tests : 524 réussis sur la machine de l'étudiante (déclaré par elle après M1 et M2).
+- Faits : 5.4 (points d'accès Flask, boucle automatique, bouton manuel, `.env.example`, mode démonstration) et le tableau de bord (commits `ad9f570` puis `9d0fb52` pour M1 et M2). Tests : 524 réussis sur la machine de l'étudiante (déclaré par elle après M1 et M2).
 - Restent ouverts, repris de l'addendum précédent sans changement connu : correctif `compute_window` (décalage horaire), Wi-Fi au démarrage de l'ESP32, essai de 10 minutes, TLS, licences, commentaire obsolète sur `COOLDOWN_S` dans `config.py`.
 - Nouveaux : mesure de la latence de bout en bout (contrainte temps réel), utilisation de MQTT seul au lieu de MQTT et HTTP, alimentation éventuelle des champs 2 à 4 du canal B, examen du fichier non suivi `esp32_wokwi/sketch_441_candidate.ino` (non validé, non destiné à être supprimé à ce stade).
